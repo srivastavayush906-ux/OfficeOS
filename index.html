@@ -3016,7 +3016,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
           </div>
         </div>
         <button class="btn btn-sm btn-outline" onclick="addDocUpload()" style="margin-top:4px;">＋ Add Another Document</button>
-        <div class="hint">📸 Photos auto-compressed. Multiple documents allowed.</div>
+        <div class="hint">📸 Photos auto-compressed. Multiple documents allowed. Documents are optional — you can also add them later from the work details.</div>
         <div id="receiptPreviewBox" style="display:none;margin-top:8px;">
           <img id="receiptPreviewImg" style="max-width:100%;max-height:140px;border-radius:var(--rads);border:2px solid var(--grayb);display:block;margin-bottom:4px;"/>
           <div id="receiptSizeInfo" style="font-size:.75rem;color:var(--gray);font-weight:700;"></div>
@@ -4531,7 +4531,7 @@ async function checkOwnerAuditNotif() {
       DELETE_PAYMENT: '🗑️ Payment Deleted',
       EDIT_PAYMENT: '✏️ Payment Edited',
       DELETE_RTO: '🗑️ RTO Spend Deleted',
-      EDIT_PAYMENT: '✏️ Payment Edited'
+      EDIT_RTO: '✏️ RTO Spend Edited'
     };
 
     // Count by type
@@ -5831,7 +5831,7 @@ async function _doSubmitWork() {
   if(!payRows.length){toast('Select at least one payment mode','error');return;}
   if(payRows.some(r=>r.mode==='UPI'&&!r.bank)){toast('Select bank for UPI payment','error');return;}
 
-  const totalPaid = payRows.reduce((s,r)=>s+r.amount,0);
+  let totalPaid = payRows.reduce((s,r)=>s+r.amount,0);
 
   // Validate payment modes sum == amount received (skip for Unpaid-only works)
   const hasNonUnpaid = payRows.some(r=>r.mode!=='Unpaid'&&r.mode!=='ExcessPaid');
@@ -5843,7 +5843,7 @@ async function _doSubmitWork() {
       return;
     }
   }
-  const remaining = workValue>0 ? Math.max(0,workValue-totalPaid) : 0;
+  let remaining = workValue>0 ? Math.max(0,workValue-totalPaid) : 0;
   const clientId = await getOrCreateClientId(phone);
 
   // Check if client has existing dues — warn before proceeding
@@ -5902,6 +5902,7 @@ async function _doSubmitWork() {
       } catch(e) { console.warn('Excess adjust failed:', e); }
     }
     totalPaid += excessUsed;
+    if(workValue>0) remaining = Math.max(0, workValue-totalPaid);
     toast('Applied '+inr(excessUsed)+' excess to this work','success');
   }
 
@@ -8193,6 +8194,7 @@ function viewWork(key){
     <div style="display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;">
       <button class="btn btn-outline btn-sm" onclick="printReceipt('${key}')" data-restrict="print-export">🖨️ Receipt</button>
       <button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="waFromWork('${key}')">📱 WhatsApp</button>
+      <button class="btn btn-outline btn-sm" onclick="document.getElementById('wdDocsCard')?.scrollIntoView({behavior:'smooth',block:'center'})">📎 Docs &amp; Expiry</button>
       ${w.status!=='done'?`<button class="btn btn-primary btn-sm" onclick="closeModal('workDetailModal');openCloseWork('${key}')">✅ Complete</button><button class="btn btn-gray btn-sm" onclick="closeModal('workDetailModal');openEditWork('${key}')">✏️ Edit</button>`:''}
     </div>
 
@@ -8286,8 +8288,123 @@ function viewWork(key){
           }).join('') + '</div>';
       } catch(e) { return ''; }
     })()}
+    ${workDocsExpiryCard(w, vwItems)}
   `;
   openModal('workDetailModal');
+}
+
+// ============================================================
+// ADD DOCUMENTS / EXPIRY TO A WORK (without completing it)
+// Documents are ADD-ONLY: no edit, no delete.
+// ============================================================
+async function appendDocsToWork(key, newDocs) {
+  // Re-read from DB so we never overwrite documents added by someone else meanwhile
+  const {data, error} = await _sb.from('works').select('attached_docs').eq('id', key).single();
+  if(error) throw error;
+  // Existing docs MUST be read correctly, otherwise we'd overwrite them — so refuse to write if unreadable
+  let cur = [];
+  const raw = data?.attached_docs;
+  if(Array.isArray(raw)) cur = raw;
+  else if(typeof raw === 'string' && raw.trim()) {
+    try { cur = JSON.parse(raw); }
+    catch(e) { throw new Error('Existing documents could not be read — nothing was changed'); }
+  }
+  if(!Array.isArray(cur)) throw new Error('Existing documents could not be read — nothing was changed');
+  const merged = JSON.stringify([...cur, ...newDocs]);
+  const {error: e2} = await _sb.from('works').update({attached_docs: merged}).eq('id', key);
+  if(e2) throw e2;
+  return merged;
+}
+
+function workDocsExpiryCard(w, vwItems) {
+  if(!w || w.status==='rejected') return '';
+  const key = w._key;
+  const types = [...new Set((vwItems||[]).map(r=>r.workType).filter(Boolean))];
+  let saved = {};
+  try { saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+  const isDone = w.status==='done';
+  const fields = expiryFieldsHtml('wd', types, w, saved, isDone);
+  return `<div id="wdDocsCard" style="margin-top:16px;background:var(--surface);border:1.5px solid #c7d2fe;border-radius:12px;padding:16px;">
+    <div style="font-size:.66rem;font-weight:700;color:#4f46e5;text-transform:uppercase;letter-spacing:1px;margin-bottom:12px;">📎 Add Documents${fields?' &amp; Expiry':''}</div>
+    <div style="font-weight:700;font-size:.84rem;margin-bottom:6px;">Add documents (photos / PDF)</div>
+    <input type="file" id="wd-doc-input" multiple accept="image/*,application/pdf" style="width:100%;padding:8px;border:1.5px solid var(--grayb);border-radius:9px;margin-bottom:8px;"/>
+    <button class="btn btn-primary btn-sm" id="wdDocBtn" onclick="wdSaveDocs('${key}')">📎 Upload &amp; Save</button>
+    <div style="font-size:.72rem;color:var(--text3);margin-top:6px;">Saves instantly without completing the work. Saved documents can be viewed but not edited or removed.</div>
+    ${fields ? `<div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--grayb);">
+      <div style="font-weight:700;font-size:.84rem;margin-bottom:8px;">⏰ Expiry details${isDone?' <span style="font-weight:400;font-size:.72rem;color:var(--text3);">(saved values are locked; empty ones can still be filled)</span>':''}</div>
+      ${fields}
+      <button class="btn btn-success btn-sm" id="wdExpBtn" onclick="wdSaveExpiry('${key}')">💾 Save Expiry Details</button>
+      <div style="font-size:.72rem;color:var(--text3);margin-top:6px;">${isDone?'':'Saves without completing the work. '}These will also be pre-filled when you complete it.</div>
+    </div>` : ''}
+  </div>`;
+}
+
+async function wdSaveDocs(key) {
+  const inp = document.getElementById('wd-doc-input');
+  const files = inp ? [...inp.files] : [];
+  if(!files.length) { toast('Choose at least one file first','warn'); return; }
+  const btn = document.getElementById('wdDocBtn');
+  if(btn && btn.dataset.busy==='1') return;
+  if(btn) { btn.dataset.busy='1'; btn.disabled=true; btn.textContent='⏳ Uploading…'; }
+  try {
+    const newDocs = [];
+    for(const file of files) {
+      const url = await uploadDocToStorage(file, key);
+      if(url) newDocs.push({name:file.name, url, type:file.type, uploadedAt:Date.now(), by:currentUser?.name||''});
+    }
+    if(!newDocs.length) { toast('Upload failed — nothing was saved','error'); return; }
+    await appendDocsToWork(key, newDocs);
+    await loadAllData();
+    toast('📎 '+newDocs.length+' document'+(newDocs.length>1?'s':'')+' saved','success');
+    viewWork(key);
+  } catch(e) {
+    console.error(e);
+    toast('Could not save documents: '+e.message,'error');
+  } finally {
+    if(btn) { btn.dataset.busy=''; btn.disabled=false; btn.textContent='📎 Upload & Save'; }
+  }
+}
+
+async function wdSaveExpiry(key) {
+  const w = allWorks.find(x=>x._key===key);
+  if(!w) return;
+  const btn = document.getElementById('wdExpBtn');
+  if(btn && btn.dataset.busy==='1') return;
+  let saved = {};
+  try { saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+  const read = readExpiryFields('wd');
+  const changed = Object.keys(read).some(k => (read[k]||'') !== (saved[k]||''));
+  if(!changed) { toast('Enter or change an expiry detail first','warn'); return; }
+  if(btn) { btn.dataset.busy='1'; btn.disabled=true; btn.textContent='⏳ Saving…'; }
+  try {
+    const isDone = w.status==='done';
+    const merged = {...saved};
+    Object.keys(read).forEach(k => { if(isDone && saved[k]) return; merged[k] = read[k]; }); // done = add only
+    const expiry = merged.insExpiry||merged.fitnessExpiry||merged.permitExpiry||merged.dlExpiry||merged.pucExpiry||merged.roadTaxExpiry||'';
+    const nat = merged.permitExpiryNational||'';
+    const newExpiry = (isDone && w.expiryDate) ? w.expiryDate : (expiry || w.expiryDate || '');
+    const newNat    = (isDone && w.expiryNational) ? w.expiryNational : (nat || w.expiryNational || '');
+    const {error} = await _sb.from('works').update({
+      completion_extras: JSON.stringify(merged),
+      expiry_date: newExpiry,
+      expiry_national: newNat
+    }).eq('id', key);
+    if(error) throw error;
+    // Completed work getting its first expiry → create the renewal reminder now
+    // (open/partial works get it when they are completed)
+    if(isDone && newExpiry && !w.expiryDate) {
+      autoCreateExpiryFollowup(key, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, newExpiry);
+    }
+    await loadAllData();
+    try { updateSidebarBadges(); } catch(e){}
+    toast('⏰ Expiry details saved','success');
+    viewWork(key);
+  } catch(e) {
+    console.error(e);
+    toast('Could not save expiry: '+e.message,'error');
+  } finally {
+    if(btn) { btn.dataset.busy=''; btn.disabled=false; btn.textContent='💾 Save Expiry Details'; }
+  }
 }
 
 // ── Edit Work VW row helpers ──
@@ -8519,27 +8636,35 @@ function openCloseWork(key){
   openModal('closeWorkModal');
 }
 
-function cwBuildCompletionFields() {
-  const w = allWorks.find(x=>x._key===closingWorkId);
-  if(!w) return;
-  const checked = [...document.querySelectorAll('.cw-row-cb:checked')];
-  const types = checked.map(cb=>cb.dataset.type);
-  const cf = document.getElementById('cwCompletionFields');
-  if(!cf) return;
+// ── Shared expiry fields (used by Complete Work modal AND Work Detail card) ──
+const EXPIRY_FIELD_KEYS = [
+  ['ins-policy','insPolicy'],['ins-company','insCompany'],['ins-expiry','insExpiry'],
+  ['fitness-expiry','fitnessExpiry'],
+  ['permit-expiry','permitExpiry'],['permit-expiry-state','permitExpiry'],
+  ['permit-expiry-national','permitExpiryNational'],['permit-expiry-auth','permitExpiryAuth'],
+  ['dl-licno','dlLicNo'],['dl-expiry','dlExpiry'],
+  ['puc-expiry','pucExpiry'],['roadtax-expiry','roadTaxExpiry']
+];
+// Reads only the fields that exist on screen for this prefix
+function readExpiryFields(prefix) {
+  const out = {};
+  EXPIRY_FIELD_KEYS.forEach(([sfx,key])=>{
+    const el = document.getElementById(prefix+'-'+sfx);
+    if(el) out[key] = el.value || '';
+  });
+  return out;
+}
 
-  let html = '';
-  const inp = (id,ph,type='text',extra='') =>
-    `<input id="${id}" type="${type}" placeholder="${ph}" ${extra} style="width:100%;padding:8px 11px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.87rem;background:#fff;margin-bottom:8px;"/>`;
-  const sel = (id, opts, ph='') =>
-    `<select id="${id}" style="width:100%;padding:8px 11px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.87rem;background:#fff;margin-bottom:8px;">
-      ${ph?`<option value="">— ${ph} —</option>`:''}
-      ${opts.map(o=>Array.isArray(o)?`<option value="${o[0]}">${o[1]}</option>`:`<option value="${o}">${o}</option>`).join('')}
-    </select>`;
+function expiryFieldsHtml(prefix, types, w, saved, lockFilled) {
+  saved = saved || {};
+  const lk = k => (lockFilled && saved[k]) ? ' disabled title="Already saved — cannot be changed"' : '';
+  const base = 'width:100%;padding:8px 11px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.87rem;background:#fff;margin-bottom:8px;';
+  const inp = (sfx,ph,k) =>
+    `<input id="${prefix}-${sfx}" type="text" placeholder="${ph}" value="${esc(saved[k]||'')}"${lk(k)} style="${base}"/>`;
+  const dateInp = (sfx,ph,k) =>
+    `<input id="${prefix}-${sfx}" type="date" value="${esc(saved[k]||'')}" placeholder="${ph}"${lk(k)} style="${base}"/>`;
   const lbl = t => `<div style="font-size:.7rem;font-weight:800;color:#6366f1;text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px;">${t}</div>`;
-  const dateInp = (id,ph) =>
-    `<input id="${id}" type="date" style="width:100%;padding:8px 11px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.87rem;background:#fff;margin-bottom:8px;" placeholder="${ph}"/>`;
 
-  // Collect which special fields we need
   const needsInsurance = types.includes('Insurance');
   const needsFitness   = types.includes('Fitness');
   const needsPermit    = types.includes('Permit');
@@ -8547,34 +8672,33 @@ function cwBuildCompletionFields() {
   const needsPUC       = types.includes('PUC');
   const needsRoadTax   = types.includes('RoadTax');
 
-  // Read permit type from saved workExtras
   let permitType = '';
   try { permitType = JSON.parse(w.workExtras||'{}').permitType || ''; } catch(e){}
 
+  let html = '';
+
   if(needsInsurance) {
     html += `<div style="background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
-      <div style="font-weight:800;font-size:.88rem;color:#1e40af;margin-bottom:10px;">🛡️ Insurance Details (for completion)</div>
-      ${lbl('Policy No.')}${inp('cw-ins-policy','Policy Number')}
-      ${lbl('Insurance Company')}${inp('cw-ins-company','e.g. New India Assurance, HDFC Ergo')}
-      ${lbl('Expiry Date')}${dateInp('cw-ins-expiry','Insurance Expiry Date')}
+      <div style="font-weight:800;font-size:.88rem;color:#1e40af;margin-bottom:10px;">🛡️ Insurance Details</div>
+      ${lbl('Policy No.')}${inp('ins-policy','Policy Number','insPolicy')}
+      ${lbl('Insurance Company')}${inp('ins-company','e.g. New India Assurance, HDFC Ergo','insCompany')}
+      ${lbl('Expiry Date')}${dateInp('ins-expiry','Insurance Expiry Date','insExpiry')}
     </div>`;
   }
 
   if(needsFitness) {
     html += `<div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
       <div style="font-weight:800;font-size:.88rem;color:#166534;margin-bottom:10px;">✅ Fitness Certificate</div>
-      ${lbl('Fitness Expiry Date')}${dateInp('cw-fitness-expiry','Fitness Expiry Date')}
+      ${lbl('Fitness Expiry Date')}${dateInp('fitness-expiry','Fitness Expiry Date','fitnessExpiry')}
     </div>`;
   }
 
   if(needsPermit) {
     const isNational = permitType==='National';
-    // Check sub-type for authorisation
     let permitNewCat = '';
     try {
       const ex = JSON.parse(w.workExtras||'{}');
       permitNewCat = ex.permitNewCat || '';
-      // Also check vehicleWorkItems
       if(!permitNewCat) {
         const items = JSON.parse(w.vehicleWorkItems||'[]');
         const pItem = items.find(r=>r.workType==='Permit');
@@ -8585,10 +8709,10 @@ function cwBuildCompletionFields() {
     html += `<div style="background:#fefce8;border:1.5px solid #fde68a;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
       <div style="font-weight:800;font-size:.88rem;color:#854d0e;margin-bottom:10px;">🗺️ Permit Details${isNational?' (National)':''}</div>
       ${isNational
-        ? lbl('State Permit Expiry') + dateInp('cw-permit-expiry-state','State Permit Expiry') +
-          lbl('All-India Permit Expiry') + dateInp('cw-permit-expiry-national','All-India Permit Expiry') +
-          (hasAuth ? lbl('Authorisation Expiry') + dateInp('cw-permit-expiry-auth','Authorisation Permit Expiry') : '')
-        : lbl('Permit Expiry Date') + dateInp('cw-permit-expiry','Permit Expiry Date')
+        ? lbl('State Permit Expiry') + dateInp('permit-expiry-state','State Permit Expiry','permitExpiry') +
+          lbl('All-India Permit Expiry') + dateInp('permit-expiry-national','All-India Permit Expiry','permitExpiryNational') +
+          (hasAuth ? lbl('Authorisation Expiry') + dateInp('permit-expiry-auth','Authorisation Permit Expiry','permitExpiryAuth') : '')
+        : lbl('Permit Expiry Date') + dateInp('permit-expiry','Permit Expiry Date','permitExpiry')
       }
     </div>`;
   }
@@ -8596,47 +8720,42 @@ function cwBuildCompletionFields() {
   if(needsDL) {
     html += `<div style="background:#f5f3ff;border:1.5px solid #ddd6fe;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
       <div style="font-weight:800;font-size:.88rem;color:#5b21b6;margin-bottom:10px;">🪪 Driving License Details</div>
-      ${lbl('License No. Issued')}${inp('cw-dl-licno','DL Number issued')}
-      ${lbl('Valid Up To')}${dateInp('cw-dl-expiry','DL Expiry Date')}
+      ${lbl('License No. Issued')}${inp('dl-licno','DL Number issued','dlLicNo')}
+      ${lbl('Valid Up To')}${dateInp('dl-expiry','DL Expiry Date','dlExpiry')}
     </div>`;
   }
 
   if(needsPUC) {
     html += `<div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
       <div style="font-weight:800;font-size:.88rem;color:#166534;margin-bottom:10px;">🌿 PUC Certificate</div>
-      ${lbl('PUC Valid Up To')}${dateInp('cw-puc-expiry','PUC Expiry Date')}
+      ${lbl('PUC Valid Up To')}${dateInp('puc-expiry','PUC Expiry Date','pucExpiry')}
     </div>`;
   }
 
   if(needsRoadTax) {
     html += `<div style="background:#fff7ed;border:1.5px solid #fed7aa;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
       <div style="font-weight:800;font-size:.88rem;color:#c2410c;margin-bottom:10px;">🛣️ Road Tax</div>
-      ${lbl('Tax Valid Up To (if applicable)')}${dateInp('cw-roadtax-expiry','Road Tax Expiry (optional)')}
+      ${lbl('Tax Valid Up To (if applicable)')}${dateInp('roadtax-expiry','Road Tax Expiry (optional)','roadTaxExpiry')}
     </div>`;
   }
-
-  cf.innerHTML = html || '';
-
-  // Update legacy expiryDate from first expiry found (for backwards compat)
-  document.getElementById('expiryField').style.display = 'none';
+  return html;
 }
 
-function cwGetCompletionExtras() {
-  const g = id => { const el=document.getElementById(id); return el ? el.value||'' : ''; };
-  return {
-    insPolicy:     g('cw-ins-policy'),
-    insCompany:    g('cw-ins-company'),
-    insExpiry:     g('cw-ins-expiry'),
-    fitnessExpiry: g('cw-fitness-expiry'),
-    permitExpiry:  g('cw-permit-expiry') || g('cw-permit-expiry-state'),
-    permitExpiryNational: g('cw-permit-expiry-national'),
-    permitExpiryAuth: g('cw-permit-expiry-auth'),
-    dlLicNo:       g('cw-dl-licno'),
-    dlExpiry:      g('cw-dl-expiry'),
-    pucExpiry:     g('cw-puc-expiry'),
-    roadTaxExpiry: g('cw-roadtax-expiry'),
-  };
+function cwBuildCompletionFields() {
+  const w = allWorks.find(x=>x._key===closingWorkId);
+  if(!w) return;
+  const checked = [...document.querySelectorAll('.cw-row-cb:checked')];
+  const types = checked.map(cb=>cb.dataset.type);
+  const cf = document.getElementById('cwCompletionFields');
+  if(!cf) return;
+  let saved = {};
+  try { saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+  // Pre-fill anything already saved from the work detail screen
+  cf.innerHTML = expiryFieldsHtml('cw', types, w, saved, false);
+  const ef = document.getElementById('expiryField'); if(ef) ef.style.display = 'none';
 }
+
+function cwGetCompletionExtras() { return readExpiryFields('cw'); }
 
 async function cwCheckPayments() {
   // Anti-double-click
@@ -8758,7 +8877,9 @@ async function completeWork() {
   try {
     const checked = [...document.querySelectorAll('.cw-row-cb:checked')];
     const notes = document.getElementById('closeNotes')?.value.trim()||'';
-    const compExtras = cwGetCompletionExtras();
+    let _savedEx = {};
+    try { _savedEx = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+    const compExtras = {..._savedEx, ...cwGetCompletionExtras()};
     // Pick the most relevant expiry for the legacy expiryDate field
     const expiry = compExtras.insExpiry || compExtras.fitnessExpiry || compExtras.permitExpiry ||
                    compExtras.dlExpiry || compExtras.pucExpiry || compExtras.roadTaxExpiry || '';
@@ -8777,12 +8898,23 @@ async function completeWork() {
     });
     const isFullyDone = newlyDone.length >= totalPendingItems.length;
 
-    // Upload documents
-    let photoData = '';
+    // Upload documents (optional) — never replaces an existing document; extra files are appended
+    let photoData = w.receiptPhoto || '';
+    const extraDocs = [];
     const fileInputs = document.querySelectorAll('#docUploadList input[type=file]');
-    if(fileInputs[0]&&fileInputs[0].files[0]) {
-      try { photoData = await uploadDocToStorage(fileInputs[0].files[0], closeWorkKey); }
-      catch(e){ console.warn('Upload failed:', e); }
+    for(const _inp of fileInputs) {
+      for(const file of (_inp.files||[])) {
+        try {
+          const url = await uploadDocToStorage(file, closeWorkKey);
+          if(!url) continue;
+          if(!photoData) photoData = url;
+          else extraDocs.push({name:file.name, url, type:file.type, uploadedAt:Date.now(), by:currentUser.name});
+        } catch(e){ console.warn('Upload failed:', e); }
+      }
+    }
+    if(extraDocs.length) {
+      try { await appendDocsToWork(closeWorkKey, extraDocs); }
+      catch(e){ console.warn('Could not save extra documents:', e); }
     }
 
     const now = new Date();
@@ -8834,6 +8966,7 @@ const fileToBase64 = file => compressImage(file);
 // Falls back to base64 if upload fails
 async function uploadDocToStorage(file, workKey) {
   if(!file) return '';
+  const origExt = (file.name||'doc').split('.').pop().toLowerCase()||'jpg'; // used by the fallback path
   try {
     let uploadBlob = file;
     let ext = (file.name||'doc').split('.').pop().toLowerCase()||'jpg';
@@ -8899,7 +9032,7 @@ async function uploadDocToStorage(file, workKey) {
     console.warn('Storage upload failed:', e.message);
     // Fallback: try uploading original file as-is
     try {
-      const fbPath = `documents/${workKey||'w'}_${Date.now()}_fb.${ext}`;
+      const fbPath = `documents/${workKey||'w'}_${Date.now()}_fb.${origExt}`;
       const {data:fbData, error:fbErr} = await _sb.storage.from('receipts').upload(fbPath, file, {contentType: file.type, upsert:true});
       if(!fbErr) {
         const {data:fbUrl} = _sb.storage.from('receipts').getPublicUrl(fbPath);
