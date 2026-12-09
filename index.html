@@ -4093,6 +4093,7 @@ function togglePw(id, btn) {
 
 function doLogout() {
   if(!confirm('Are you sure you want to logout?')) return;
+  try { resetSyncCache(); } catch(e){}
   clearTimeout(lockTimer);
   if(_sessionCheckInterval) clearInterval(_sessionCheckInterval);
   if(_deviceApprovalInterval) clearInterval(_deviceApprovalInterval);
@@ -4112,12 +4113,13 @@ function doLogout() {
 // LOAD DATA
 // ============================================================
 // Paginated fetch — Supabase free plan limits 1000 rows per request
-async function fetchAll(table, orderCol='timestamp') {
+// Original one-page-at-a-time loader — kept as the safe fallback.
+async function fetchAllSequential(table, orderCol='timestamp', cols='*', startFrom=0) {
   let all = [];
-  let from = 0;
+  let from = startFrom;
   const pageSize = 1000;
   while(true) {
-    const {data, error} = await _sb.from(table).select('*').order(orderCol, {ascending:false}).range(from, from + pageSize - 1);
+    const {data, error} = await _sb.from(table).select(cols).order(orderCol, {ascending:false}).order('id', {ascending:true}).range(from, from + pageSize - 1);
     if(error || !data || data.length === 0) break;
     all = all.concat(data);
     if(data.length < pageSize) break; // Last page
@@ -4126,18 +4128,143 @@ async function fetchAll(table, orderCol='timestamp') {
   return all;
 }
 
-async function loadAllData() {
+async function fetchCount(table) {
+  const {count, error} = await _sb.from(table).select('id', {count:'exact', head:true});
+  if(error || typeof count !== 'number') throw (error || new Error('count unavailable'));
+  return count;
+}
+
+// Run async jobs with at most `limit` in flight
+async function _pool(jobs, limit) {
+  const out = new Array(jobs.length); let next = 0;
+  async function worker(){ while(next < jobs.length){ const i = next++; out[i] = await jobs[i](); } }
+  await Promise.all(Array.from({length: Math.min(limit, jobs.length)}, worker));
+  return out;
+}
+
+// Loads every row: asks for the row count, then fetches all 1000-row pages in parallel
+// (was: one page after another — 20 round-trips for 20,000 works).
+async function fetchAll(table, orderCol='timestamp', cols='*') {
+  const pageSize = 1000;
+  let count;
+  try { count = await fetchCount(table); } catch(e) { return fetchAllSequential(table, orderCol, cols); }
+  const pages = Math.max(1, Math.ceil(count / pageSize)) + 1;   // +1 page catches rows added meanwhile
+  const results = await _pool(Array.from({length: pages}, (_, i) => () =>
+    _sb.from(table).select(cols).order(orderCol, {ascending:false}).order('id', {ascending:true}).range(i*pageSize, i*pageSize + pageSize - 1)
+  ), 6);
+  if(results.some(r => r.error)) return fetchAllSequential(table, orderCol, cols);
+  const seen = new Set(), all = [];
+  for(const r of results) for(const row of (r.data||[])) {
+    if(row.id == null || !seen.has(row.id)) { if(row.id != null) seen.add(row.id); all.push(row); }
+  }
+  // Very busy moment (more than a page added while loading)? fetch the rest the old way.
+  if((results[results.length-1].data||[]).length === pageSize) {
+    const rest = await fetchAllSequential(table, orderCol, cols, pages * pageSize);
+    for(const row of rest) if(row.id == null || !seen.has(row.id)) { if(row.id != null) seen.add(row.id); all.push(row); }
+  }
+  return all;
+}
+
+// ============================================================
+// FAST SYNC (works, ledger, followups, attendance)
+// When the optional `sync_ts` change-stamp column exists (see the SQL in the release notes),
+// reloads download ONLY rows changed since the last load instead of the whole database.
+// Without that column everything works exactly as before (full reload).
+// ============================================================
+const SYNC_COL = 'sync_ts', SYNC_OVERLAP_MS = 120000;
+let _syncState = {};
+function resetSyncCache(){ _syncState = {}; }
+
+function _sortRowsDesc(rows, orderCol) {
+  return rows.sort((a, b) => {
+    const x = a[orderCol], y = b[orderCol];
+    if(x == null || y == null) { if(x == null && y == null) return String(a.id) < String(b.id) ? -1 : 1; return x == null ? -1 : 1; } // nulls first, like Postgres DESC
+    if(x !== y) return Number(y) - Number(x);
+    return String(a.id) < String(b.id) ? -1 : (String(a.id) > String(b.id) ? 1 : 0);
+  });
+}
+
+async function syncTable(table, orderCol='timestamp') {
+  const who = (currentUser && (currentUser.uid || currentUser.id || currentUser.email)) || '';
+  const st = _syncState[table];
+  if(st && st.who === who) {
+    try {
+      // Rows that existed before the change-stamp was added carry 0 and are never re-sent.
+      // The overlap re-checks the last 2 minutes so a save landing mid-load is never missed.
+      const since = Math.max(0, st.max - SYNC_OVERLAP_MS);
+      let changed = [], from = 0;
+      while(true) {
+        const {data, error} = await _sb.from(table).select('*').gt(SYNC_COL, since).order(SYNC_COL, {ascending:true}).order('id', {ascending:true}).range(from, from + 999);
+        if(error) throw error;
+        changed = changed.concat(data||[]);
+        if(!data || data.length < 1000) break;
+        from += 1000;
+      }
+      for(const r of changed) {
+        if(r[SYNC_COL] == null) throw new Error('row without sync stamp');
+        st.map.set(r.id, r);
+        if(Number(r[SYNC_COL]) > st.max) st.max = Number(r[SYNC_COL]);
+      }
+      // Deletions: the server count drops below ours → find which rows are gone
+      const count = await fetchCount(table);
+      if(count !== st.map.size) {
+        const ids = await fetchAll(table, orderCol, 'id');
+        const keep = new Set(ids.map(r => r.id));
+        for(const id of [...st.map.keys()]) if(!keep.has(id)) st.map.delete(id);
+        if(st.map.size !== count) throw new Error('count mismatch after sync');
+      }
+      return _sortRowsDesc([...st.map.values()], orderCol);
+    } catch(e) {
+      console.warn('[sync] '+table+': fast sync failed, doing a full load', e);
+      delete _syncState[table];
+    }
+  }
+  const rows = await fetchAll(table, orderCol);
+  if(rows.length && rows.every(r => r[SYNC_COL] != null)) {
+    let max = 0; for(const r of rows) if(Number(r[SYNC_COL]) > max) max = Number(r[SYNC_COL]);
+    _syncState[table] = {who, max, map: new Map(rows.map(r => [r.id, r]))};
+  } else delete _syncState[table];
+  return rows;
+}
+
+// Convert a DB row once and reuse it (rows are immutable; a changed row arrives as a new object).
+// Every load still hands out FRESH copies, so in-memory adjustments never leak between loads.
+const _camelCache = new WeakMap();
+function camelRow(r) {
+  let c = _camelCache.get(r);
+  if(!c) { c = toCamel(r); delete c.syncTs; _camelCache.set(r, c); }
+  return {...c, _key: r.id};
+}
+
+// If a reload is asked for while one is running, callers share ONE follow-up reload
+// (it starts after the current one, so it still sees every save made before it was asked for).
+let _ladRunning = null, _ladQueued = null;
+function loadAllData() {
+  if(_ladRunning) {
+    if(!_ladQueued) _ladQueued = _ladRunning.catch(()=>{}).then(() => { _ladQueued = null; return loadAllData(); });
+    return _ladQueued;
+  }
+  _ladRunning = _loadAllDataNow().finally(() => { _ladRunning = null; });
+  return _ladRunning;
+}
+
+async function _loadAllDataNow() {
   // Show subtle loading indicator
   const topbar = document.getElementById('topbar');
   if(topbar) topbar.style.opacity = '0.6';
-  const [wData, sData, lData] = await Promise.all([
-    fetchAll('works'),
+  try {
+  // Everything is downloaded in parallel (was 3 rounds one after another)
+  const [wData, sData, lData, fuData, atData, mdRes] = await Promise.all([
+    syncTable('works'),
     _sb.from('staff').select('*'),
-    fetchAll('ledger')
+    syncTable('ledger'),
+    syncTable('followups'),
+    syncTable('attendance'),
+    _sb.from('manual_dues').select('*').order('timestamp', {ascending:false}).then(r => r, () => ({data: []}))
   ]);
-  allWorks = wData.map(r=>({...toCamel(r),_key:r.id})).filter(w => w.status !== 'rejected');
+  allWorks = wData.map(camelRow).filter(w => w.status !== 'rejected');
   allStaff = (sData.data||[]).map(r=>({...toCamel(r),_key:r.id}));
-  allLedger = lData.map(r=>({...toCamel(r),_key:r.id}));
+  allLedger = lData.map(camelRow);
   // ---- Self-heal cached total_paid against the ledger (source of truth) ----
   // total_paid is a cached running total that can drift (e.g. legacy add/delete cycles).
   // A work's real paid can be at most max(Σ its ledger credits, its work value):
@@ -4180,22 +4307,17 @@ async function loadAllData() {
   // Salary records: rows with both employee_name AND salary fields (base_salary or salary_note)
   // This excludes RTO Spend (osp_entry=true) and Employee Ledger (no salary fields)
   allSalary = allLedger.filter(r => r.employeeName && (r.baseSalary || r.salaryNote !== undefined || r.advanceDeduction !== undefined) && !r.ospEntry);
-  const [fuData, atData] = await Promise.all([
-    fetchAll('followups'),
-    fetchAll('attendance'),
-  ]);
-  allFollowups = fuData.map(r=>({...toCamel(r),_key:r.id}));
+  allFollowups = fuData.map(camelRow);
   allCash = allLedger.filter(r=>r.bank==='Cash');
-  allAttendance = atData.map(r=>({...toCamel(r),_key:r.id}));
-  try {
-    const md = await _sb.from('manual_dues').select('*').order('timestamp', {ascending:false});
-    allManualDues = (md.data||[]).map(r=>({...toCamel(r),_key:r.id}));
-  } catch(e) { allManualDues = []; }
+  allAttendance = atData.map(camelRow);
+  allManualDues = ((mdRes && mdRes.data)||[]).map(r=>({...toCamel(r),_key:r.id}));
   updateSidebarBadges();
   updateInquiryBadge();
-  // Remove loading indicator
-  const topbar2 = document.getElementById('topbar');
-  if(topbar2) topbar2.style.opacity = '1';
+  } finally {
+    // Remove loading indicator (also if loading failed, so the bar never stays dimmed)
+    const topbar2 = document.getElementById('topbar');
+    if(topbar2) topbar2.style.opacity = '1';
+  }
 }
 // Silent background refresh every 30 seconds for multi-staff sync
 let _bgRefreshInterval = null;
@@ -6106,7 +6228,10 @@ function normVeh(v){ return String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'')
 function normPhone(p){ return String(p||'').replace(/\D/g,'').slice(-10); }
 
 // vehicle -> { name, mob, workKey, workNum, timestamp, date } of its latest transfer
+let _vtCache = null;
 function vehicleTransfers(){
+  // allWorks is replaced on every data load, so caching per-array is always fresh
+  if(_vtCache && _vtCache.src === allWorks && _vtCache.len === (allWorks||[]).length) return _vtCache.map;
   const map = {};
   (allWorks||[]).forEach(w=>{
     if(w.status==='rejected') return;
@@ -6121,11 +6246,13 @@ function vehicleTransfers(){
       if(!name && !mob) return;
       String(r.vehicle||'').split(',').map(normVeh).filter(Boolean).forEach(v=>{
         const ts = Number(w.timestamp)||0;
-        if(!map[v] || ts > map[v].timestamp)
+        // latest transfer wins; on an exact tie the later work number wins (was: whichever loaded first)
+        if(!map[v] || ts > map[v].timestamp || (ts === map[v].timestamp && Number(w.workNum) > Number(map[v].workNum)))
           map[v] = {vehicle:v, name, mob, workKey:w._key, workNum:w.workNum, timestamp:ts, date:w.date};
       });
     });
   });
+  _vtCache = {src: allWorks, len: (allWorks||[]).length, map};
   return map;
 }
 
@@ -6200,6 +6327,45 @@ function transferOwnerConflict(vwRows, ownerName, phone){
   return null;
 }
 
+
+// ============================================================
+// FAST LONG LISTS — draw the first rows, then "Show more".
+// Totals/filters/search still use the FULL list; only drawing is limited,
+// so pages with years of data open instantly and don't crash phones.
+// ============================================================
+const LIST_FIRST = 150, LIST_STEP = 300;
+const _limitedLists = {};
+function renderLimited(tbody, items, rowFn, colspan, onAfter) {
+  if(!tbody) return;
+  const id = tbody.id || '';
+  const st = { items, rowFn, colspan: colspan||10, shown: 0, onAfter };
+  if(id) _limitedLists[id] = st;
+  tbody.innerHTML = '';
+  _appendLimited(tbody, st, LIST_FIRST);
+}
+function showMoreRows(id, all) {
+  const tbody = document.getElementById(id), st = _limitedLists[id];
+  if(!tbody || !st) return;
+  tbody.querySelector('.show-more-row')?.remove();
+  _appendLimited(tbody, st, all ? st.items.length : LIST_STEP);
+}
+function _appendLimited(tbody, st, count) {
+  const end = Math.min(st.items.length, st.shown + count);
+  let html = '';
+  for(let i = st.shown; i < end; i++) html += st.rowFn(st.items[i], i);
+  st.shown = end;
+  const left = st.items.length - end;
+  if(left > 0 && tbody.id) {
+    const inner = `<button class="btn btn-outline btn-sm" onclick="showMoreRows('${tbody.id}')">⬇️ Show ${Math.min(LIST_STEP,left)} more</button>
+      <button class="btn btn-gray btn-sm" style="margin-left:6px;" onclick="showMoreRows('${tbody.id}', true)">Show all ${left} remaining</button>
+      <div style="font-size:.72rem;color:var(--gray);margin-top:6px;">Showing ${end} of ${st.items.length} — search and filters cover everything</div>`;
+    html += tbody.tagName === 'TBODY'
+      ? `<tr class="show-more-row"><td colspan="${st.colspan}" style="text-align:center;padding:14px;">${inner}</td></tr>`
+      : `<div class="show-more-row" style="text-align:center;padding:14px;">${inner}</div>`;
+  }
+  tbody.insertAdjacentHTML('beforeend', html);
+  if(st.onAfter) { try { st.onAfter(); } catch(e) { console.warn(e); } }
+}
 function renderWorkTable(){
   const search=document.getElementById('searchInput').value.trim().toLowerCase();
   const fType=document.getElementById('filterType').value;
@@ -6237,7 +6403,7 @@ function renderWorkTable(){
   const tbody=document.getElementById('workTableBody');
   if(!list.length){tbody.innerHTML='<tr><td colspan="10" class="nd">No works found</td></tr>';return;}
   const _tmap = vehicleTransfers();
-  tbody.innerHTML=list.map(w=>{ const _sold = soldInfo(w, _tmap); return `<tr${_sold.length?' class="veh-sold-row"':''}>
+  renderLimited(tbody, list, w=>{ const _sold = soldInfo(w, _tmap); return `<tr${_sold.length?' class="veh-sold-row"':''}>
     <td${_sold.length?' style="position:relative;"':''}>${_sold.length?'<div class="veh-sold-wm" aria-hidden="true">VEHICLE SOLD</div>':''}<span class="wnum">#${w.workNum}</span></td>
     <td><span class="uid-tag" style="cursor:pointer;" onclick="showPage('clientHistory');document.getElementById('chSearch').value='${esc(w.phone)}';searchClientHistory();" title="View all works for this client">${esc(w.clientId||'—')}</span></td>
     <td><strong>${esc(w.ownerName||w.clientName)}</strong>${w.clientName&&w.clientName!==w.ownerName?`<br/><span style='font-size:.7rem;color:var(--gray);'>Client: ${esc(w.clientName)}</span>`:''}<br/><span style="font-size:.73rem;color:var(--gray);">${esc(w.phone)}</span></td>
@@ -6282,8 +6448,7 @@ function renderWorkTable(){
         ${w.status!=='done'?`<button class="btn btn-sm btn-primary" onclick="openCloseWork('${w._key}')" title="Close Work (only allowed when there are no dues)">🔒 Close</button>`:''}
       </div>
     </td>
-  </tr>`; }).join('');
-  sizeSoldWatermarks();
+  </tr>`; }, 10, sizeSoldWatermarks);
 }
 // Stretch each "VEHICLE SOLD" watermark across its whole row (it lives in the first cell)
 function sizeSoldWatermarks(){
@@ -7308,18 +7473,20 @@ function renderUdhari(){
   // Looks at ledger debits where work_ref starts with this work's number AND osp_entry or expense
   const overspentWorks = (function(){
     const result = [];
+    // Sum debits per work number ONCE (was: rescanning the whole ledger for every work — very slow with lots of data).
+    // Same matching rule as before: work_ref starts with "#<num> " (which also covers "#<num> —").
+    const debitByNum = {};
+    for(const l of allLedger) {
+      if(l.type !== 'debit') continue;
+      const m = /^#(\d+) /.exec(l.workRef || '');
+      if(m) debitByNum[m[1]] = (debitByNum[m[1]]||0) + (l.amount||0);
+    }
     for(const w of allWorks) {
       if(w.status==='pending_verification'||w.status==='rejected') continue;
       const workValue = w.workValue||0;
       if(workValue <= 0) continue;
       // Sum all debits linked to this work (RTO spend + close-work expenses + payment debits)
-      const workRefPrefix = '#' + w.workNum + ' ';
-      const workRefPrefix2 = '#' + w.workNum + ' —';
-      const expenses = allLedger.filter(l => {
-        if(l.type !== 'debit') return false;
-        const ref = l.workRef || '';
-        return ref.startsWith(workRefPrefix) || ref.startsWith(workRefPrefix2);
-      }).reduce((s,l) => s + (l.amount||0), 0);
+      const expenses = debitByNum[String(w.workNum)] || 0;
       if(expenses > workValue) {
         result.push({ ...w, _expenses: expenses, _overspent: expenses - workValue });
       }
@@ -7738,7 +7905,7 @@ function renderExpiry(){
   }
 
   if(!list.length){el.innerHTML=`<div class="nd" style="padding:30px;">\u2705 No papers ${expiryFilter==='expired'?'expired':'expiring'} for this filter</div>`;return;}
-  el.innerHTML=list.map(w=>{
+  renderLimited(el, list, w=>{
     const d=new Date(w.expiryDate);
     const diffMs = d-today;
     const days=Math.ceil(diffMs/86400000);
@@ -7763,7 +7930,7 @@ function renderExpiry(){
         </div>
       </div>
     </div>`;
-  }).join('');
+  }, 1);
 }
 
 function exportExpiryExcel() {
@@ -10715,8 +10882,8 @@ async function renderOspHistory() {
     String(s.amount||'').includes(q)
   );
   if(!shown.length){el.innerHTML=`<div class="nd">No entries match “${esc(q)}”</div>`;return;}
-  el.innerHTML=`<div class="ox"><table class="wt"><thead><tr><th>Date</th><th>Work</th><th>Reason</th><th>Amount</th><th>Spent By</th><th>Logged By</th><th>Files</th><th>Action</th></tr></thead><tbody>
-    ${shown.map(s=>{
+  el.innerHTML=`<div class="ox"><table class="wt"><thead><tr><th>Date</th><th>Work</th><th>Reason</th><th>Amount</th><th>Spent By</th><th>Logged By</th><th>Files</th><th>Action</th></tr></thead><tbody id="ospHistBody"></tbody></table></div>`;
+  renderLimited(document.getElementById('ospHistBody'), shown, s=>{
       let receiptLinks='';
       if(s.receiptUrls){try{const urls=JSON.parse(s.receiptUrls);receiptLinks=urls.map((u,i)=>`<a href="${esc(u)}" target="_blank" style="color:var(--p);font-size:.75rem;display:block;">📎 File ${i+1}</a>`).join('');}catch(e){}}
       return `<tr>
@@ -10733,8 +10900,7 @@ async function renderOspHistory() {
           ${currentUser&&(currentUser.role==='manager'||currentUser.role==='owner'||currentUser.role==='creator')?'':'—'}
         </div></td>
       </tr>`;
-    }).join('')}
-  </tbody></table></div>`;
+    }, 8);
 }
 
 // ---- EDIT RTO INSIDE SPEND (manager and above) ----
@@ -11464,7 +11630,7 @@ function renderOfficeExpenditure() {
     tbody.innerHTML=`<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--gray);">No expenditures found</td></tr>`;
     return;
   }
-  tbody.innerHTML = filtered.map((e,i)=>{
+  renderLimited(tbody, filtered, (e,i)=>{
     const purposeLabel = (e.description||'').replace('Office Expenditure:','').trim();
     let remarks='—';
     if(e.receiptUrls){try{const p=JSON.parse(e.receiptUrls);if(p.remarks)remarks=esc(p.remarks);}catch(err){}}
@@ -11479,7 +11645,7 @@ function renderOfficeExpenditure() {
       <td style="font-size:.78rem;">${esc(e.by||'—')}</td>
       <td><button class="btn btn-sm btn-outline" style="color:var(--r);padding:3px 8px;font-size:.75rem;" onclick="deleteOfficeExp('${e._key}')">🗑️</button></td>
     </tr>`;
-  }).join('');
+  }, 8);
 }
 
 function exportOffExpExcel() {
@@ -13358,7 +13524,7 @@ function renderFollowups() {
   if(!list.length) { el.innerHTML='<div class="nd">No reminders here</div>'; return; }
   const prioColor = {high:'var(--r)',normal:'var(--p)',low:'var(--g)'};
   const prioLabel = {high:'🔴 High',normal:'🔵 Normal',low:'🟢 Low'};
-  el.innerHTML = list.map(f=>`
+  renderLimited(el, list, f=>`
     <div style="display:flex;align-items:flex-start;gap:12px;padding:13px 0;border-bottom:1px solid var(--grayb);">
       <div style="width:4px;min-height:50px;background:${prioColor[f.priority]||'var(--p)'};border-radius:4px;flex-shrink:0;"></div>
       <div style="flex:1;">
@@ -13375,7 +13541,7 @@ function renderFollowups() {
         ${!f.done?`<button class="btn btn-sm btn-success" onclick="markFollowupDone('${f._key}')">✅ Done</button>`:''}
         <button class="btn btn-sm btn-danger" onclick="deleteFollowup('${f._key}')">🗑️</button>
       </div>
-    </div>`).join('');
+    </div>`, 1);
 }
 
 // ============================================================
@@ -13428,11 +13594,11 @@ function renderCashTracker(){
     const dt = new Date(d);
     return isNaN(dt) ? 0 : dt.getTime();
   }
-  const txns = allLedger.filter(l=>l.bank==='Cash'&&l.type!=='opening').sort((a,b)=>{
-    const da = parseDateKeyCash(a.date), db = parseDateKeyCash(b.date);
-    if(da !== db) return da - db;
-    return (a.timestamp||0) - (b.timestamp||0);
-  });
+  // Parse each date ONCE (parsing inside the sort comparator was slow with thousands of rows)
+  const txns = allLedger.filter(l=>l.bank==='Cash'&&l.type!=='opening')
+    .map(l=>({l, k: parseDateKeyCash(l.date)}))
+    .sort((a,b)=> (a.k !== b.k) ? a.k - b.k : (a.l.timestamp||0) - (b.l.timestamp||0))
+    .map(x=>x.l);
   txns.forEach(e=>{
     if(e.type==='credit') balance+=e.amount||0;
     else if(e.type==='debit') balance-=e.amount||0;
@@ -13452,14 +13618,14 @@ function renderCashTracker(){
   `;
   if(!el){return;}
   if(!rows.length){el.innerHTML='<tr><td colspan="6" class="nd">No cash transactions yet. Add ledger entries for Cash account.</td></tr>';return;}
-  el.innerHTML=rows.slice().reverse().map(r=>`<tr>
+  renderLimited(el, rows.slice().reverse(), r=>`<tr>
     <td style="font-size:.78rem;">${esc(r.date)}</td>
     <td><span class="badge ${r.type==='credit'?'bg':'br'}">${r.type==='credit'?'↑ IN':'↓ OUT'}</span></td>
     <td style="font-size:.82rem;">${esc(r.desc)}${r.auto?'<span class="badge bgr" style="font-size:.6rem;margin-left:4px;">auto</span>':''}</td>
     <td style="font-weight:800;color:${r.type==='credit'?'var(--g)':'var(--r)'};">${inr(r.amount)}</td>
     <td style="font-weight:800;color:${r.balance<0?'var(--r)':'#374151'};">${inr(r.balance)}</td>
     <td style="font-size:.78rem;">${esc(r.by)}</td>
-  </tr>`).join('');
+  </tr>`, 6);
 }
 
 function renderPnL() {
