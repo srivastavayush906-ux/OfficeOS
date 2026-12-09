@@ -761,6 +761,12 @@ input[type="number"], input[type="tel"] {
    the slip could open *behind* the modal that triggered it — making Save look dead for
    managers. Keep it above every other modal. */
 #permSlipModal { z-index: 700; }
+.veh-sold-row td { background: #fbf7f7; }
+.veh-sold-wm { position:absolute; left:0; top:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+  pointer-events:none; font-weight:900; font-size:2.6rem; letter-spacing:12px; white-space:nowrap; overflow:hidden;
+  color:rgba(220,38,38,.11); z-index:1; transform:rotate(-4deg); }
+.veh-sold-tag { position:relative; z-index:2; display:inline-block; margin-bottom:4px; font-size:.66rem; font-weight:800;
+  color:#b91c1c; background:#fee2e2; border:1px solid #fecaca; border-radius:6px; padding:1px 6px; }
 @keyframes moIn { from { opacity: 0; } to { opacity: 1; } }
 .md {
   background: var(--surface);
@@ -1448,7 +1454,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
     <strong style="color:rgba(255,255,255,.55);">Nandan Legal Services</strong>
     &nbsp;·&nbsp; RTO Work Specialists
     <br/><br/>
-    <a href="tel:9450556304" onclick="navigator.clipboard.writeText('9450556304').then(()=>alert('Number copied!'))" style="color:var(--acc);text-decoration:none;font-weight:600;cursor:pointer;">📞 94505 56304</a>
+    <a href="tel:9450556304" onclick="copyText('9450556304').then(()=>alert('Number copied!'))" style="color:var(--acc);text-decoration:none;font-weight:600;cursor:pointer;">📞 94505 56304</a>
     &nbsp;·&nbsp;
     <a href="https://nandanlegalservices.in" target="_blank" style="color:var(--acc);text-decoration:none;">nandanlegalservices.in</a>
   </div>
@@ -2981,57 +2987,35 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
 </div>
 
 <!-- CLOSE WORK — Redesigned -->
-<div class="mo" id="closeWorkModal">
+<!-- ADD DETAILS MODAL — saves expiry + documents WITHOUT closing the work -->
+<div class="mo" id="addDetailsModal">
   <div class="md" style="max-width:580px;max-height:90vh;overflow-y:auto;">
-    <button class="md-close" onclick="closeModal('closeWorkModal')">×</button>
-    <div class="md-title">✅ Mark Work Complete</div>
-
-    <!-- STEP 1: Select rows to complete -->
-    <div id="cwStep1">
-      <div style="font-size:.83rem;color:var(--gray);margin-bottom:12px;">Select which vehicle/work items are being completed now:</div>
-      <div id="cwRowCheckboxes"></div>
-      <div class="field" style="margin-top:12px;">
-        <label>Completion Notes (optional)</label>
-        <textarea id="closeNotes" placeholder="Any remarks…" style="min-height:48px;"></textarea>
-      </div>
-      <div class="md-foot">
-        <button class="btn btn-gray" onclick="closeModal('closeWorkModal')">Cancel</button>
-        <button class="btn btn-primary" id="cwCheckPayBtn" onclick="cwCheckPayments()">Check Payments →</button>
-      </div>
+    <button class="md-close" onclick="adCancel()">×</button>
+    <div class="md-title">📝 Add Details</div>
+    <div id="adWorkInfo" style="font-size:.85rem;margin-bottom:14px;"></div>
+    <div id="adExpiryFields" style="margin-bottom:14px;"></div>
+    <div class="field">
+      <label>Add Documents (optional)</label>
+      <input type="file" id="adDocInput" multiple accept="image/*,application/pdf" style="width:100%;padding:8px;border:1.5px solid var(--grayb);border-radius:9px;"/>
+      <div class="hint">📸 Photos auto-compressed. Multiple documents allowed. Saved documents can be viewed but not edited or removed.</div>
     </div>
+    <div style="font-size:.75rem;color:var(--gray);margin-bottom:6px;">This only saves details — it does <strong>not</strong> close the work. To close it, use <strong>🔒 Close</strong> in the All Works list.</div>
+    <div class="md-foot">
+      <button class="btn btn-gray" onclick="adCancel()">Cancel</button>
+      <button class="btn btn-success" id="adSaveBtn" onclick="adSaveDetails()">💾 Save Details</button>
+    </div>
+  </div>
+</div>
 
-    <!-- STEP 2: Payment check result + docs + completion details -->
-    <div id="cwStep2" style="display:none;">
-      <div id="cwPaymentStatus" style="margin-bottom:16px;"></div>
-
-      <!-- TYPE-SPECIFIC COMPLETION FIELDS (injected by cwBuildCompletionFields) -->
-      <div id="cwCompletionFields" style="margin-bottom:14px;"></div>
-
-      <!-- Document upload -->
-      <div class="field">
-        <label>Add Documents (optional)</label>
-        <div id="docUploadList">
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-            <input type="file" id="receiptPhoto" accept="image/*,application/pdf" onchange="previewReceiptPhoto(this)" style="flex:1;"/>
-          </div>
-        </div>
-        <button class="btn btn-sm btn-outline" onclick="addDocUpload()" style="margin-top:4px;">＋ Add Another Document</button>
-        <div class="hint">📸 Photos auto-compressed. Multiple documents allowed. Documents are optional — you can also add them later from the work details.</div>
-        <div id="receiptPreviewBox" style="display:none;margin-top:8px;">
-          <img id="receiptPreviewImg" style="max-width:100%;max-height:140px;border-radius:var(--rads);border:2px solid var(--grayb);display:block;margin-bottom:4px;"/>
-          <div id="receiptSizeInfo" style="font-size:.75rem;color:var(--gray);font-weight:700;"></div>
-        </div>
-      </div>
-
-      <!-- Legacy expiry field (hidden, kept for compat) -->
-      <div class="field" id="expiryField" style="display:none;">
-        <input type="date" id="expiryDate"/>
-      </div>
-
-      <div class="md-foot">
-        <button class="btn btn-gray" onclick="cwBackToStep1()">← Back</button>
-        <button class="btn btn-success" id="cwSubmitBtn" onclick="completeWork()">✅ Mark Complete</button>
-      </div>
+<!-- CLOSE WORK MODAL — only lets you close when the client has NO dues -->
+<div class="mo" id="closeWorkModal">
+  <div class="md" style="max-width:560px;max-height:90vh;overflow-y:auto;">
+    <button class="md-close" onclick="closeModal('closeWorkModal')">×</button>
+    <div class="md-title">🔒 Close Work</div>
+    <div id="cwBody"><div style="padding:24px;text-align:center;color:var(--gray);">⏳ Checking payments…</div></div>
+    <div class="md-foot">
+      <button class="btn btn-gray" onclick="closeModal('closeWorkModal')">Cancel</button>
+      <button class="btn btn-success" id="cwSubmitBtn" onclick="completeWork()" style="display:none;">🔒 Close Work</button>
     </div>
   </div>
 </div>
@@ -4471,7 +4455,7 @@ function dashVehicleSearch() {
         <span class="badge ${w.status==='done'?'bg':w.status==='partial'?'':'bb'}" style="${w.status==='partial'?'background:#fef3c7;color:#b45309;':''}">${w.status==='done'?'✅ Done':w.status==='partial'?'⏳ Partial':'🔄 Open'}</span>
       </div>
       <div style="font-size:.82rem;margin-top:6px;color:var(--gray);">
-        ${esc(dedupVeh(w.vehicles||w.vehicle))} · ${wtLabel(w.workType)} · ${fmtDate(w.date)}
+        ${esc(dedupVeh(w.vehicles||w.vehicle))} · ${workTypesLabel(w)} · ${fmtDate(w.date)}
       </div>
       <div style="display:flex;gap:12px;margin-top:8px;font-size:.8rem;flex-wrap:wrap;">
         <span>💰 Work Value: <strong>${inr(w.workValue||0)}</strong></span>
@@ -5000,7 +4984,7 @@ function renderDashboard() {
   document.getElementById('recentList').innerHTML=allWorks.slice(0,6).map(w=>`
     <div onclick="viewWork('${w._key}')" style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--grayb);cursor:pointer;gap:6px;">
       <div><div style="font-weight:700;font-size:.88rem;">${esc(w.ownerName||w.clientName)}</div>
-      <div style="font-size:.75rem;color:var(--gray);">${esc(w.vehicle)} · ${wtLabel(w.workType)}</div></div>
+      <div style="font-size:.75rem;color:var(--gray);">${esc(w.vehicle)} · ${workTypesLabel(w)}</div></div>
       <span class="badge ${w.status==='done'?'bg':'bb'}">${w.status==='done'?'✅':'🔄'}</span>
     </div>`).join('')||'<div style="text-align:center;padding:24px;color:#94a3b8;"><div style="font-size:2rem;margin-bottom:8px;">📭</div><div style="font-weight:700;">No works yet</div></div>';
   // Overdue snippet — use overdueList already computed above
@@ -5008,7 +4992,7 @@ function renderDashboard() {
   document.getElementById('overdueSnippet').innerHTML=ovList.length===0?'<div class="nd">🎉 No overdue works!</div>':ovList.map(w=>`
     <div onclick="viewWork('${w._key}')" style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--rl);cursor:pointer;">
       <div><div style="font-weight:700;font-size:.87rem;color:var(--r);">${esc(w.ownerName||w.clientName)}</div>
-      <div style="font-size:.74rem;color:var(--gray);">${esc(dedupVeh(w.vehicles||w.vehicle))} · ${wtLabel(w.workType)}</div></div>
+      <div style="font-size:.74rem;color:var(--gray);">${esc(dedupVeh(w.vehicles||w.vehicle))} · ${workTypesLabel(w)}</div></div>
       <span class="badge br">${(()=>{const pts=w.date?w.date.split('/'):[];const d=pts.length===3?new Date(pts[2]+'-'+pts[1].padStart(2,'0')+'-'+pts[0].padStart(2,'0')):new Date(w.timestamp||0);return Math.max(0,Math.floor((Date.now()-d.getTime())/86400000));})()}d</span>
     </div>`).join('');
   // Expiry snippet
@@ -5018,7 +5002,7 @@ function renderDashboard() {
     const d=new Date(w.expiryDate); const days=Math.ceil((d-today)/86400000);
     return `<div onclick="viewWork('${w._key}')" style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--yl);cursor:pointer;">
       <div><div style="font-weight:700;font-size:.87rem;">${esc(w.clientName)}</div>
-      <div style="font-size:.74rem;color:var(--gray);">${esc(w.vehicle)} · ${wtLabel(w.workType)}</div></div>
+      <div style="font-size:.74rem;color:var(--gray);">${esc(w.vehicle)} · ${workTypesLabel(w)}</div></div>
       <span class="badge ${days<=7?'br':'by'}">${days}d left</span>
     </div>`;}).join('');
   // Udhari snippet — use udhariList (remaining balance OR unpaid)
@@ -5709,6 +5693,7 @@ function calcTotalWorkValue() {
 function autoFillVehicleNums(vehicleInput) {
   const vNum = vehicleInput.value.trim().toUpperCase();
   if(!vNum || vNum.length < 4) return;
+  try { applyVehicleOwnership(vehicleInput); } catch(e){ console.warn('ownership check failed', e); }
   const row = vehicleInput.closest('.vw-row');
   if(!row) return;
   const chassisInp = row.querySelector('.chassis-input');
@@ -5828,6 +5813,8 @@ async function _doSubmitWork() {
   if(vwRows.some(r=>r.workType==='Others'&&!r.othersSpecify)){toast('Specify work for "Others" row','error');return;}
   if(vwRows.some(r=>r.workType==='DrivingLicense'&&!r.dlLicenseType)){toast('Select License Type for Driving License','error');return;}
   if(!phone||!/^\d{10}$/.test(phone)){toast('Enter valid 10-digit phone','error');return;}
+  const _own = transferOwnerConflict(vwRows, ownerName, phone);
+  if(_own){ toast(`🔁 ${_own.vehicle} now belongs to ${_own.t.name||_own.t.mob} (transferred in Work #${_own.t.workNum}). Owner name & mobile must be the new owner's — put anyone else in "Client Name".`,'error'); return; }
   if(!payRows.length){toast('Select at least one payment mode','error');return;}
   if(payRows.some(r=>r.mode==='UPI'&&!r.bank)){toast('Select bank for UPI payment','error');return;}
 
@@ -6110,6 +6097,109 @@ function waFromWork(key) { const w=allWorks.find(x=>x._key===key); if(w) showWha
 // ============================================================
 // ALL WORKS TABLE
 // ============================================================
+// ============================================================
+// VEHICLE OWNERSHIP via TRANSFER works
+// The latest Transfer of a vehicle makes its purchaser the current owner.
+// Derived from works (no extra table) — deleting/rejecting a transfer reverts it automatically.
+// ============================================================
+function normVeh(v){ return String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+function normPhone(p){ return String(p||'').replace(/\D/g,'').slice(-10); }
+
+// vehicle -> { name, mob, workKey, workNum, timestamp, date } of its latest transfer
+function vehicleTransfers(){
+  const map = {};
+  (allWorks||[]).forEach(w=>{
+    if(w.status==='rejected') return;
+    let items = [];
+    try { items = JSON.parse(w.vehicleWorkItems||'[]'); } catch(e){}
+    if(!Array.isArray(items) || !items.length) {
+      items = w.workType==='Transfer' ? [{vehicle: w.vehicles||w.vehicle, workType:'Transfer', buyerName: w.transferTo, buyerMob:''}] : [];
+    }
+    items.forEach(r=>{
+      if(!r || r.workType!=='Transfer') return;
+      const name = String(r.buyerName||'').trim(), mob = normPhone(r.buyerMob);
+      if(!name && !mob) return;
+      String(r.vehicle||'').split(',').map(normVeh).filter(Boolean).forEach(v=>{
+        const ts = Number(w.timestamp)||0;
+        if(!map[v] || ts > map[v].timestamp)
+          map[v] = {vehicle:v, name, mob, workKey:w._key, workNum:w.workNum, timestamp:ts, date:w.date};
+      });
+    });
+  });
+  return map;
+}
+
+function isTransferOwner(t, name, phone){
+  if(t.mob) return normPhone(phone) === t.mob;
+  return !!t.name && String(name||'').trim().toLowerCase() === t.name.toLowerCase();
+}
+
+function workVehicles(w){
+  let items = [];
+  try { items = JSON.parse(w.vehicleWorkItems||'[]'); } catch(e){}
+  const raw = (Array.isArray(items) && items.length) ? items.map(r=>r&&r.vehicle) : [w.vehicles||w.vehicle];
+  return [...new Set(raw.flatMap(v=>String(v||'').split(',')).map(v=>v.trim()).filter(Boolean))];
+}
+
+// Vehicles of this work that were later sold (transferred) to someone else
+function soldInfo(w, tmap){
+  tmap = tmap || vehicleTransfers();
+  const out = [];
+  workVehicles(w).forEach(v=>{
+    const t = tmap[normVeh(v)];
+    if(!t || t.workKey===w._key) return;                 // the transfer work itself isn't "sold"
+    if((Number(w.timestamp)||0) >= t.timestamp) return;  // only works from before the sale
+    if(isTransferOwner(t, w.ownerName, w.phone)) return; // already the new owner's work
+    out.push({vehicle:v, to:t});
+  });
+  return out;
+}
+
+function soldWatermarkHtml(sold){
+  const who = [...new Set(sold.map(s=>s.to.name||s.to.mob))].join(', ');
+  const vehs = sold.map(s=>s.vehicle).join(', ');
+  return `<div class="veh-sold-tag" title="Transferred in Work #${sold.map(s=>s.to.workNum).join(', #')}">🔁 ${esc(vehs)} sold to ${esc(who)}</div>`;
+}
+
+function soldBannerHtml(w){
+  const sold = soldInfo(w);
+  if(!sold.length) return '';
+  return `<div style="background:#fef2f2;border:1.5px solid #fecaca;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+    <div style="font-weight:800;color:#b91c1c;font-size:.9rem;margin-bottom:4px;">🔁 Vehicle Sold</div>
+    ${sold.map(s=>`<div style="font-size:.82rem;color:#7f1d1d;"><strong style="font-family:var(--font-num);">${esc(s.vehicle)}</strong> was transferred to <strong>${esc(s.to.name||'—')}</strong>${s.to.mob?` (📞 ${esc(s.to.mob)})`:''} in Work #${esc(s.to.workNum)}${s.to.date?` on ${esc(fmtDate(s.to.date))}`:''}. New works for it are under the new owner.</div>`).join('')}
+  </div>`;
+}
+
+// New Work: typing a transferred vehicle puts the work under its new owner
+function applyVehicleOwnership(vehicleInput){
+  const v = normVeh(vehicleInput.value);
+  if(v.length < 4) return;
+  const t = vehicleTransfers()[v];
+  if(!t) return;
+  const nameEl = document.getElementById('w_name'), phEl = document.getElementById('w_phone');
+  if(!nameEl || !phEl) return;
+  if(isTransferOwner(t, nameEl.value, phEl.value)) return;
+  const prevName = nameEl.value.trim();
+  if(t.name) nameEl.value = t.name;
+  if(t.mob) phEl.value = t.mob;
+  [nameEl, phEl].forEach(e=>{ e.style.borderColor='#6ee7b7'; e.title='Filled from the vehicle transfer (Work #'+t.workNum+')'; });
+  toast(`🔁 ${vehicleInput.value.trim().toUpperCase()} was transferred to ${t.name||t.mob} (Work #${t.workNum}) — owner set to the new owner`+
+        (prevName && prevName.toLowerCase()!==(t.name||'').toLowerCase() ? `. Put "${prevName}" in Client Name if they're bringing the work.` : ''), 'warn');
+}
+
+// Blocks saving a non-transfer work for a sold vehicle under someone other than its new owner
+function transferOwnerConflict(vwRows, ownerName, phone){
+  const tmap = vehicleTransfers();
+  for(const r of vwRows){
+    if(r.workType==='Transfer') continue; // a new sale is started by the current owner/buyer — allowed
+    for(const v of String(r.vehicle||'').split(',').map(x=>x.trim()).filter(Boolean)){
+      const t = tmap[normVeh(v)];
+      if(t && !isTransferOwner(t, ownerName, phone)) return {vehicle:v, t};
+    }
+  }
+  return null;
+}
+
 function renderWorkTable(){
   const search=document.getElementById('searchInput').value.trim().toLowerCase();
   const fType=document.getElementById('filterType').value;
@@ -6146,11 +6236,12 @@ function renderWorkTable(){
   if(fTo) list=list.filter(w=>w.timestamp<=new Date(fTo).getTime()+86399999);
   const tbody=document.getElementById('workTableBody');
   if(!list.length){tbody.innerHTML='<tr><td colspan="10" class="nd">No works found</td></tr>';return;}
-  tbody.innerHTML=list.map(w=>`<tr>
-    <td><span class="wnum">#${w.workNum}</span></td>
+  const _tmap = vehicleTransfers();
+  tbody.innerHTML=list.map(w=>{ const _sold = soldInfo(w, _tmap); return `<tr${_sold.length?' class="veh-sold-row"':''}>
+    <td${_sold.length?' style="position:relative;"':''}>${_sold.length?'<div class="veh-sold-wm" aria-hidden="true">VEHICLE SOLD</div>':''}<span class="wnum">#${w.workNum}</span></td>
     <td><span class="uid-tag" style="cursor:pointer;" onclick="showPage('clientHistory');document.getElementById('chSearch').value='${esc(w.phone)}';searchClientHistory();" title="View all works for this client">${esc(w.clientId||'—')}</span></td>
     <td><strong>${esc(w.ownerName||w.clientName)}</strong>${w.clientName&&w.clientName!==w.ownerName?`<br/><span style='font-size:.7rem;color:var(--gray);'>Client: ${esc(w.clientName)}</span>`:''}<br/><span style="font-size:.73rem;color:var(--gray);">${esc(w.phone)}</span></td>
-    <td style="font-weight:700;font-size:.84rem;">${(()=>{
+    <td style="font-weight:700;font-size:.84rem;">${_sold.length?soldWatermarkHtml(_sold):''}${(()=>{
       try{
         const items=JSON.parse(w.vehicleWorkItems||'[]');
         if(items.length>0) {
@@ -6188,10 +6279,20 @@ function renderWorkTable(){
         <button class="btn btn-sm btn-outline" onclick="printReceipt('${w._key}')" data-restrict="print-export" title="Print Receipt">🖨️</button>
         <button class="btn btn-sm btn-success" onclick="waFromWork('${w._key}')" title="WhatsApp">📱</button>
         ${currentUser&&(currentUser.role==='owner'||currentUser.role==='creator')?`<button class="btn btn-sm btn-danger" onclick="deleteWork('${w._key}')">🗑️</button>`:''}
+        ${w.status!=='done'?`<button class="btn btn-sm btn-primary" onclick="openCloseWork('${w._key}')" title="Close Work (only allowed when there are no dues)">🔒 Close</button>`:''}
       </div>
     </td>
-  </tr>`).join('');
+  </tr>`; }).join('');
+  sizeSoldWatermarks();
 }
+// Stretch each "VEHICLE SOLD" watermark across its whole row (it lives in the first cell)
+function sizeSoldWatermarks(){
+  document.querySelectorAll('#workTableBody tr.veh-sold-row').forEach(tr=>{
+    const wm = tr.querySelector('.veh-sold-wm'); if(!wm) return;
+    wm.style.width = tr.offsetWidth+'px'; wm.style.height = tr.offsetHeight+'px';
+  });
+}
+window.addEventListener('resize', ()=>{ clearTimeout(window._soldWmT); window._soldWmT=setTimeout(sizeSoldWatermarks,150); });
 
 // Searchable work type filter for All Works
 const _allWorkTypes = [
@@ -6304,7 +6405,7 @@ function runQuickSearch() {
     <div onclick="closeQuickSearch();viewWork('${w._key}')" style="padding:10px 14px;border-radius:10px;cursor:pointer;display:flex;align-items:center;gap:12px;transition:.12s;" onmouseover="this.style.background='#f0f4ff'" onmouseout="this.style.background=''">
       <div style="flex:1;min-width:0;">
         <div style="font-weight:700;font-size:.88rem;">${esc(w.ownerName||w.clientName)} <span style="font-size:.72rem;color:var(--gray);">#${w.workNum}</span></div>
-        <div style="font-size:.75rem;color:var(--gray);margin-top:1px;">${esc(w.vehicles||w.vehicle||'—')} · ${wtLabel(w.workType)}</div>
+        <div style="font-size:.75rem;color:var(--gray);margin-top:1px;">${esc(w.vehicles||w.vehicle||'—')} · ${workTypesLabel(w)}</div>
       </div>
       <span class="badge ${w.status==='done'?'bg':w.status==='partial'?'bo':'bb'}" style="font-size:.65rem;">${w.status==='done'?'Done':w.status==='partial'?'Partial':'Open'}</span>
     </div>`).join('');
@@ -7950,7 +8051,7 @@ function chLedgerHTML(data, vehFilter, ctx){
   <div style="background:var(--pl);border-radius:var(--rad);padding:14px 18px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
     <div>
       <div style="font-size:.72rem;font-weight:700;color:var(--gray);text-transform:uppercase;margin-bottom:3px;">Client ID</div>
-      <div style="font-size:1.5rem;font-weight:800;font-family:'Baloo 2',sans-serif;color:var(--p);letter-spacing:2px;cursor:pointer;" title="Click to copy" onclick="navigator.clipboard.writeText('${chJsq(cid)}').then(()=>toast('Client ID copied! ✅','success'))">${esc(cid)} <span style="font-size:.75rem;font-weight:600;color:var(--gray);">📋</span></div>
+      <div style="font-size:1.5rem;font-weight:800;font-family:'Baloo 2',sans-serif;color:var(--p);letter-spacing:2px;cursor:pointer;" title="Click to copy" onclick="copyText('${chJsq(cid)}').then(()=>toast('Client ID copied! ✅','success'))">${esc(cid)} <span style="font-size:.75rem;font-weight:600;color:var(--gray);">📋</span></div>
       ${clientName?`<div style="font-size:.82rem;font-weight:700;color:var(--text2);margin-top:2px;">${esc(clientName)}${clientPhone?` · ${esc(clientPhone)}`:''}</div>`:''}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -8187,15 +8288,16 @@ function viewWork(key){
         <span style="font-family:var(--font-num);font-size:1.3rem;font-weight:800;color:var(--p);">#${w.workNum}</span>
         <span style="background:${statusBg};color:${statusColor};padding:5px 14px;border-radius:20px;font-size:.78rem;font-weight:700;">${statusText}</span>
       </div>
-      <span class="uid-tag" style="cursor:pointer;font-size:.82rem;" onclick="navigator.clipboard.writeText('${esc(w.clientId||'')}').then(()=>toast('Copied!','success'))">${esc(w.clientId||'—')} 📋</span>
+      <span class="uid-tag" style="cursor:pointer;font-size:.82rem;" onclick="copyText('${esc(w.clientId||'')}').then(()=>toast('Copied!','success'))">${esc(w.clientId||'—')} 📋</span>
     </div>
 
+    ${soldBannerHtml(w)}
     <!-- Actions -->
     <div style="display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;">
       <button class="btn btn-outline btn-sm" onclick="printReceipt('${key}')" data-restrict="print-export">🖨️ Receipt</button>
       <button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="waFromWork('${key}')">📱 WhatsApp</button>
-      <button class="btn btn-outline btn-sm" onclick="document.getElementById('wdDocsCard')?.scrollIntoView({behavior:'smooth',block:'center'})">📎 Docs &amp; Expiry</button>
-      ${w.status!=='done'?`<button class="btn btn-primary btn-sm" onclick="closeModal('workDetailModal');openCloseWork('${key}')">✅ Complete</button><button class="btn btn-gray btn-sm" onclick="closeModal('workDetailModal');openEditWork('${key}')">✏️ Edit</button>`:''}
+      <button class="btn btn-primary btn-sm" onclick="openAddDetails('${key}')">📝 Add Details</button>
+      ${w.status!=='done'?`<button class="btn btn-gray btn-sm" onclick="closeModal('workDetailModal');openEditWork('${key}')">✏️ Edit</button>`:''}
     </div>
 
     <!-- Client Card -->
@@ -8288,7 +8390,6 @@ function viewWork(key){
           }).join('') + '</div>';
       } catch(e) { return ''; }
     })()}
-    ${workDocsExpiryCard(w, vwItems)}
   `;
   openModal('workDetailModal');
 }
@@ -8316,94 +8417,100 @@ async function appendDocsToWork(key, newDocs) {
   return merged;
 }
 
-function workDocsExpiryCard(w, vwItems) {
-  if(!w || w.status==='rejected') return '';
-  const key = w._key;
-  const types = [...new Set((vwItems||[]).map(r=>r.workType).filter(Boolean))];
+// ── Add Details window: save expiry + documents WITHOUT closing the work ──
+let addDetailsKey = null;
+
+function openAddDetails(key) {
+  const w = allWorks.find(x=>x._key===key);
+  if(!w) return;
+  addDetailsKey = key;
+  let items = [];
+  try { items = JSON.parse(w.vehicleWorkItems||'[]'); } catch(e){}
+  const types = [...new Set((items.length ? items.map(r=>r.workType) : [w.workType]).filter(Boolean))];
   let saved = {};
   try { saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
   const isDone = w.status==='done';
-  const fields = expiryFieldsHtml('wd', types, w, saved, isDone);
-  return `<div id="wdDocsCard" style="margin-top:16px;background:var(--surface);border:1.5px solid #c7d2fe;border-radius:12px;padding:16px;">
-    <div style="font-size:.66rem;font-weight:700;color:#4f46e5;text-transform:uppercase;letter-spacing:1px;margin-bottom:12px;">📎 Add Documents${fields?' &amp; Expiry':''}</div>
-    <div style="font-weight:700;font-size:.84rem;margin-bottom:6px;">Add documents (photos / PDF)</div>
-    <input type="file" id="wd-doc-input" multiple accept="image/*,application/pdf" style="width:100%;padding:8px;border:1.5px solid var(--grayb);border-radius:9px;margin-bottom:8px;"/>
-    <button class="btn btn-primary btn-sm" id="wdDocBtn" onclick="wdSaveDocs('${key}')">📎 Upload &amp; Save</button>
-    <div style="font-size:.72rem;color:var(--text3);margin-top:6px;">Saves instantly without completing the work. Saved documents can be viewed but not edited or removed.</div>
-    ${fields ? `<div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--grayb);">
-      <div style="font-weight:700;font-size:.84rem;margin-bottom:8px;">⏰ Expiry details${isDone?' <span style="font-weight:400;font-size:.72rem;color:var(--text3);">(saved values are locked; empty ones can still be filled)</span>':''}</div>
-      ${fields}
-      <button class="btn btn-success btn-sm" id="wdExpBtn" onclick="wdSaveExpiry('${key}')">💾 Save Expiry Details</button>
-      <div style="font-size:.72rem;color:var(--text3);margin-top:6px;">${isDone?'':'Saves without completing the work. '}These will also be pre-filled when you complete it.</div>
-    </div>` : ''}
-  </div>`;
+
+  document.getElementById('adWorkInfo').innerHTML =
+    `<strong>#${w.workNum}</strong> · ${esc(w.ownerName||w.clientName)} · <span style="font-family:var(--font-num);">${esc(dedupVeh(w.vehicles||w.vehicle))}</span>`;
+  const fields = expiryFieldsHtml('ad', types, w, saved, isDone);
+  document.getElementById('adExpiryFields').innerHTML = fields
+    ? `<div style="font-weight:700;font-size:.84rem;margin-bottom:8px;">⏰ Expiry details${isDone?' <span style="font-weight:400;font-size:.72rem;color:var(--gray);">(saved values are locked; empty ones can still be filled)</span>':''}</div>${fields}`
+    : '';
+  const di = document.getElementById('adDocInput'); if(di) di.value = '';
+  const btn = document.getElementById('adSaveBtn');
+  if(btn) { btn.disabled=false; btn.dataset.busy=''; btn.textContent='💾 Save Details'; }
+  closeModal('workDetailModal');
+  openModal('addDetailsModal');
 }
 
-async function wdSaveDocs(key) {
-  const inp = document.getElementById('wd-doc-input');
-  const files = inp ? [...inp.files] : [];
-  if(!files.length) { toast('Choose at least one file first','warn'); return; }
-  const btn = document.getElementById('wdDocBtn');
-  if(btn && btn.dataset.busy==='1') return;
-  if(btn) { btn.dataset.busy='1'; btn.disabled=true; btn.textContent='⏳ Uploading…'; }
-  try {
-    const newDocs = [];
-    for(const file of files) {
-      const url = await uploadDocToStorage(file, key);
-      if(url) newDocs.push({name:file.name, url, type:file.type, uploadedAt:Date.now(), by:currentUser?.name||''});
-    }
-    if(!newDocs.length) { toast('Upload failed — nothing was saved','error'); return; }
-    await appendDocsToWork(key, newDocs);
-    await loadAllData();
-    toast('📎 '+newDocs.length+' document'+(newDocs.length>1?'s':'')+' saved','success');
-    viewWork(key);
-  } catch(e) {
-    console.error(e);
-    toast('Could not save documents: '+e.message,'error');
-  } finally {
-    if(btn) { btn.dataset.busy=''; btn.disabled=false; btn.textContent='📎 Upload & Save'; }
+function adCancel() {
+  closeModal('addDetailsModal');
+  if(addDetailsKey) viewWork(addDetailsKey);
+}
+
+// Saves expiry fields into the work. Completed works are add-only (saved values never change).
+async function persistWorkExpiry(w, saved, read) {
+  const isDone = w.status==='done';
+  const merged = {...saved};
+  Object.keys(read).forEach(k => { if(isDone && saved[k]) return; merged[k] = read[k]; });
+  const expiry = merged.insExpiry||merged.fitnessExpiry||merged.permitExpiry||merged.dlExpiry||merged.pucExpiry||merged.roadTaxExpiry||'';
+  const nat = merged.permitExpiryNational||'';
+  const newExpiry = (isDone && w.expiryDate) ? w.expiryDate : (expiry || w.expiryDate || '');
+  const newNat    = (isDone && w.expiryNational) ? w.expiryNational : (nat || w.expiryNational || '');
+  const {error} = await _sb.from('works').update({
+    completion_extras: JSON.stringify(merged),
+    expiry_date: newExpiry,
+    expiry_national: newNat
+  }).eq('id', w._key);
+  if(error) throw error;
+  // Completed work getting its first expiry → create the renewal reminder now
+  // (open/partial works get it when they are closed)
+  if(isDone && newExpiry && !w.expiryDate) {
+    autoCreateExpiryFollowup(w._key, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, newExpiry);
   }
 }
 
-async function wdSaveExpiry(key) {
+async function adSaveDetails() {
+  const key = addDetailsKey;
   const w = allWorks.find(x=>x._key===key);
   if(!w) return;
-  const btn = document.getElementById('wdExpBtn');
+  const btn = document.getElementById('adSaveBtn');
   if(btn && btn.dataset.busy==='1') return;
+  const files = [...(document.getElementById('adDocInput')?.files || [])];
   let saved = {};
   try { saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
-  const read = readExpiryFields('wd');
-  const changed = Object.keys(read).some(k => (read[k]||'') !== (saved[k]||''));
-  if(!changed) { toast('Enter or change an expiry detail first','warn'); return; }
+  const read = readExpiryFields('ad');
+  const expiryChanged = Object.keys(read).some(k => (read[k]||'') !== (saved[k]||''));
+  if(!files.length && !expiryChanged) { toast('Add a document or fill an expiry detail first','warn'); return; }
+
   if(btn) { btn.dataset.busy='1'; btn.disabled=true; btn.textContent='⏳ Saving…'; }
   try {
-    const isDone = w.status==='done';
-    const merged = {...saved};
-    Object.keys(read).forEach(k => { if(isDone && saved[k]) return; merged[k] = read[k]; }); // done = add only
-    const expiry = merged.insExpiry||merged.fitnessExpiry||merged.permitExpiry||merged.dlExpiry||merged.pucExpiry||merged.roadTaxExpiry||'';
-    const nat = merged.permitExpiryNational||'';
-    const newExpiry = (isDone && w.expiryDate) ? w.expiryDate : (expiry || w.expiryDate || '');
-    const newNat    = (isDone && w.expiryNational) ? w.expiryNational : (nat || w.expiryNational || '');
-    const {error} = await _sb.from('works').update({
-      completion_extras: JSON.stringify(merged),
-      expiry_date: newExpiry,
-      expiry_national: newNat
-    }).eq('id', key);
-    if(error) throw error;
-    // Completed work getting its first expiry → create the renewal reminder now
-    // (open/partial works get it when they are completed)
-    if(isDone && newExpiry && !w.expiryDate) {
-      autoCreateExpiryFollowup(key, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, newExpiry);
+    let docsSaved = 0;
+    if(files.length) {
+      const newDocs = [];
+      for(const file of files) {
+        const url = await uploadDocToStorage(file, key);
+        if(url) newDocs.push({name:file.name, url, type:file.type, uploadedAt:Date.now(), by:currentUser?.name||''});
+      }
+      if(newDocs.length) { await appendDocsToWork(key, newDocs); docsSaved = newDocs.length; }
+      else if(!expiryChanged) { toast('Upload failed — nothing was saved','error'); return; }
+      else toast('Document upload failed — saving expiry details only','warn');
     }
+    if(expiryChanged) await persistWorkExpiry(w, saved, read);
     await loadAllData();
     try { updateSidebarBadges(); } catch(e){}
-    toast('⏰ Expiry details saved','success');
+    closeModal('addDetailsModal');
+    const parts = [];
+    if(docsSaved) parts.push(docsSaved+' document'+(docsSaved>1?'s':''));
+    if(expiryChanged) parts.push('expiry details');
+    toast('✅ Saved: '+parts.join(' + '),'success');
     viewWork(key);
   } catch(e) {
     console.error(e);
-    toast('Could not save expiry: '+e.message,'error');
+    toast('Could not save details: '+e.message,'error');
   } finally {
-    if(btn) { btn.dataset.busy=''; btn.disabled=false; btn.textContent='💾 Save Expiry Details'; }
+    if(btn) { btn.dataset.busy=''; btn.disabled=false; btn.textContent='💾 Save Details'; }
   }
 }
 
@@ -8423,10 +8530,11 @@ const EW_WORK_TYPES = [
   {val:'DrivingLicense',label:'🪪 Driving License'},{val:'Others',label:'📦 Others'},{val:'DCRB',label:'📃 DCRB'},{val:'VIPNumber',label:'⭐ VIP Number'}
 ];
 
-function ewMakeRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0) {
+function ewMakeRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0, orig=null) {
   const opts = EW_WORK_TYPES.map(t=>`<option value="${t.val}"${workType===t.val?' selected':''}>${t.label}</option>`).join('');
   const row = document.createElement('div');
   row.className = 'ew-vw-row';
+  row.dataset.orig = JSON.stringify(orig||{}); // keeps type-specific details (permit type, DL subtype…) across edits
   row.style.cssText = 'background:#f8fafc;border-radius:8px;padding:10px;margin-bottom:8px;border:1px solid #e2e8f0;';
   row.innerHTML = `
     <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;margin-bottom:6px;">
@@ -8444,9 +8552,9 @@ function ewMakeRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0) {
   return row;
 }
 
-function ewAddVWRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0) {
+function ewAddVWRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0, orig=null) {
   const list = document.getElementById('ew_vwList');
-  if(list) list.appendChild(ewMakeRow(vehicle, workType, rowVal, fee, penalty));
+  if(list) list.appendChild(ewMakeRow(vehicle, workType, rowVal, fee, penalty, orig));
   ewCalcTotal();
 }
 
@@ -8465,13 +8573,19 @@ function ewCalcTotal() {
 }
 
 function ewGetRows() {
-  return [...document.querySelectorAll('.ew-vw-row')].map(row=>({
-    vehicle: row.querySelector('.ew-vehicle').value.trim().toUpperCase(),
-    workType: row.querySelector('.ew-wtype').value,
-    fee: parseFloat(row.querySelector('.ew-fee')?.value)||0,
-    penalty: parseFloat(row.querySelector('.ew-penalty')?.value)||0,
-    rowWorkValue: parseFloat(row.querySelector('.ew-rowval')?.value)||0
-  })).filter(r=>r.vehicle||r.workType);
+  return [...document.querySelectorAll('.ew-vw-row')].map(row=>{
+    const base = {
+      vehicle: row.querySelector('.ew-vehicle').value.trim().toUpperCase(),
+      workType: row.querySelector('.ew-wtype').value,
+      fee: parseFloat(row.querySelector('.ew-fee')?.value)||0,
+      penalty: parseFloat(row.querySelector('.ew-penalty')?.value)||0,
+      rowWorkValue: parseFloat(row.querySelector('.ew-rowval')?.value)||0
+    };
+    let orig = {};
+    try { orig = JSON.parse(row.dataset.orig||'{}') || {}; } catch(e){}
+    // Keep the row's other details (permit type, DL subtype, seller/buyer…) unless the type was changed
+    return (orig.workType && orig.workType === base.workType) ? {...orig, ...base} : base;
+  }).filter(r=>r.vehicle||r.workType);
 }
 
 function openEditWork(key){
@@ -8496,11 +8610,25 @@ function _doOpenEditWork(w){
   document.getElementById('ew_notes').value=w.notes||'';
   const list = document.getElementById('ew_vwList');
   list.innerHTML = '';
+  // Older rows stored only a total value (no fee/penalty split) — show that total as the fee,
+  // otherwise saving the edit would silently reset the work value to ₹0.
+  const feeOf = (fee, pen, val) => ((Number(fee)||0)+(Number(pen)||0)===0 && Number(val)>0) ? Number(val) : (Number(fee)||0);
+  let workEx = {};
+  try { workEx = JSON.parse(w.workExtras||'{}') || {}; } catch(e){}
+  const addLegacy = () => ewAddVWRow(w.vehicles||w.vehicle||'', w.workType||'', w.workValue||0,
+    feeOf(w.totalFee, w.totalPenalty, w.workValue), w.totalPenalty||0, workEx);
   try {
     const items = JSON.parse(w.vehicleWorkItems||'[]');
-    if(items.length>0) { items.forEach(r=>ewAddVWRow(r.vehicle||'', r.workType||'', r.rowWorkValue||0, r.fee||0, r.penalty||0)); }
-    else { ewAddVWRow(w.vehicles||w.vehicle||'', w.workType||'', w.workValue||0, w.totalFee||0, w.totalPenalty||0); }
-  } catch(e) { ewAddVWRow(w.vehicles||w.vehicle||'', w.workType||'', w.workValue||0, w.totalFee||0, w.totalPenalty||0); }
+    if(items.length>0) {
+      const itemsTotal = items.reduce((s,r)=>s+(Number(r.rowWorkValue)||((Number(r.fee)||0)+(Number(r.penalty)||0))),0);
+      items.forEach((r,i)=>{
+        // rows carry no value at all but the work has one → keep it on the first row
+        const val = (itemsTotal===0 && i===0 && Number(w.workValue)>0) ? Number(w.workValue) : (r.rowWorkValue||0);
+        ewAddVWRow(r.vehicle||'', r.workType||'', val, feeOf(r.fee, r.penalty, val), r.penalty||0, r);
+      });
+    }
+    else addLegacy();
+  } catch(e) { addLegacy(); }
   ewCalcTotal();
   closeModal('workDetailModal');
   openModal('editWorkModal');
@@ -8551,7 +8679,7 @@ async function saveEditWork(){
       totalFee: rows.reduce((s,r)=>s+(r.fee||0),0),
       totalPenalty: rows.reduce((s,r)=>s+(r.penalty||0),0),
       clientId: newClientId
-    })).eq('id', editingWorkKey);
+    })).eq('id', editingWorkKey).then(r => { if(r.error) throw r.error; return r; });
     toast('Work updated ✅','success');
     closeModal('editWorkModal');
     await loadAllData();
@@ -8563,77 +8691,110 @@ async function saveEditWork(){
 // ============================================================
 // CLOSE / COMPLETE WORK
 // ============================================================
-function openCloseWork(key){
-  closingWorkId = key;
-  const w = allWorks.find(x=>x._key===key);
-  if(!w) return;
+// ============================================================
+// CLOSE WORK — allowed ONLY when the client has no dues
+// ============================================================
+// Same "due" rule the table / Dues page use: remaining balance, else value − paid.
+function workDueAmount(w) {
+  const wv   = Number(w.workValue)||0;
+  const paid = Number(w.totalPaid!=null ? w.totalPaid : (w.amount||0))||0;
+  const rb   = Number(w.remainingBalance)||0;
+  return rb>0 ? rb : (wv>0 ? Math.max(0, wv-paid) : 0);
+}
 
-  // Reset both steps
-  document.getElementById('cwStep1').style.display = 'block';
-  document.getElementById('cwStep2').style.display = 'none';
-
-  // Reset fields
-  const cn = document.getElementById('closeNotes'); if(cn) cn.value='';
-  const ed = document.getElementById('expiryDate'); if(ed) ed.value='';
-  const rp = document.getElementById('receiptPhoto'); if(rp) rp.value='';
-  const rpb = document.getElementById('receiptPreviewBox'); if(rpb) rpb.style.display='none';
-  const rpi = document.getElementById('receiptPreviewImg'); if(rpi) rpi.src='';
-
-  // Reset doc upload list
-  const dul = document.getElementById('docUploadList');
-  if(dul) dul.innerHTML = '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;"><input type="file" id="receiptPhoto" accept="image/*,application/pdf" onchange="previewReceiptPhoto(this)" style="flex:1;"/></div>';
-
-  // Build row checkboxes from vehicleWorkItems
-  const box = document.getElementById('cwRowCheckboxes');
-  box.innerHTML = '';
-
+function cwItemsHtml(w) {
   let items = [];
   try { items = JSON.parse(w.vehicleWorkItems||'[]'); } catch(e){}
   if(!items.length && (w.vehicle||w.vehicles)) {
     items = [{ vehicle: w.vehicles||w.vehicle, workType: w.workType, rowWorkValue: w.workValue||0 }];
   }
-
-  // Find already-completed items from partialDesc
-  const doneParts = (w.partialDesc||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
-
   if(!items.length) {
-    // No items parsed — single completion
-    box.innerHTML = `<div style="padding:12px;background:#f0fdf4;border-radius:10px;border:1.5px solid #bbf7d0;">
-      <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-        <input type="checkbox" class="cw-row-cb" data-vehicle="${esc(dedupVeh(w.vehicles||w.vehicle))}" data-type="${esc(w.workType)}" data-val="${esc(w.workValue||0)}" checked style="width:18px;height:18px;"/>
+    return `<div style="padding:12px;background:#f0fdf4;border-radius:10px;border:1.5px solid #bbf7d0;">
+      <label style="display:flex;align-items:center;gap:10px;">
+        <input type="checkbox" class="cw-row-cb" data-vehicle="${esc(dedupVeh(w.vehicles||w.vehicle))}" data-type="${esc(w.workType)}" data-val="${esc(w.workValue||0)}" checked disabled style="width:18px;height:18px;"/>
         <span><strong>${esc(dedupVeh(w.vehicles||w.vehicle))}</strong> — ${wtLabel(w.workType)} ${w.workValue?'('+inr(w.workValue)+')':''}</span>
       </label>
     </div>`;
-  } else {
-    box.innerHTML = items.map((r,i) => {
-      const thisKey = ((r.vehicle||'') + ' — ' + wtLabelPlain(r.workType)).toLowerCase().trim();
-      // Check if this exact vehicle+type combo was already completed
-      const alreadyDone = doneParts.some(d => {
-        const dTrimmed = d.trim().toLowerCase();
-        // Exact match on the full "vehicle — type" string
-        return dTrimmed === thisKey || dTrimmed === ((r.vehicle||'') + ' — ' + (r.workType||'')).toLowerCase().trim();
-      });
-      if(alreadyDone) {
-        return `<div style="padding:10px 14px;background:#f0fdf4;border-radius:10px;margin-bottom:8px;border:1.5px solid #bbf7d0;opacity:0.6;display:flex;align-items:center;gap:10px;">
-          <span style="color:#16a34a;font-size:1.2rem;">✓</span>
-          <span style="font-size:.87rem;color:#166534;"><strong>${esc(r.vehicle||'N/A')}</strong> — ${wtLabel(r.workType)} ${r.rowWorkValue>0?'('+inr(r.rowWorkValue)+')':''} <em>Already completed</em></span>
-        </div>`;
-      }
-      return `<div style="padding:10px 14px;background:#fafafa;border-radius:10px;margin-bottom:8px;border:1.5px solid var(--grayb);">
-        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:.88rem;">
-          <input type="checkbox" class="cw-row-cb" data-vehicle="${esc(r.vehicle||'')}" data-type="${esc(r.workType||'')}" data-val="${r.rowWorkValue||0}" style="width:18px;height:18px;"/>
-          <span><strong>${esc(r.vehicle||'N/A')}</strong> — ${wtLabel(r.workType)} ${r.rowWorkValue>0?'<span style="color:var(--p);font-weight:700;">('+inr(r.rowWorkValue)+')</span>':''}</span>
-        </label>
+  }
+  const doneParts = (w.partialDesc||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+  const isDoneItem = r => {
+    const k1 = ((r.vehicle||'') + ' — ' + wtLabelPlain(r.workType)).toLowerCase().trim();
+    const k2 = ((r.vehicle||'') + ' — ' + (r.workType||'')).toLowerCase().trim();
+    return doneParts.some(d => d.trim().toLowerCase()===k1 || d.trim().toLowerCase()===k2);
+  };
+  const pendingCount = items.filter(r=>!isDoneItem(r)).length;
+  return items.map(r => {
+    if(isDoneItem(r)) {
+      return `<div style="padding:10px 14px;background:#f0fdf4;border-radius:10px;margin-bottom:8px;border:1.5px solid #bbf7d0;opacity:0.6;display:flex;align-items:center;gap:10px;">
+        <span style="color:#16a34a;font-size:1.2rem;">✓</span>
+        <span style="font-size:.87rem;color:#166534;"><strong>${esc(r.vehicle||'N/A')}</strong> — ${wtLabel(r.workType)} ${r.rowWorkValue>0?'('+inr(r.rowWorkValue)+')':''} <em>Already closed</em></span>
       </div>`;
-    }).join('');
+    }
+    return `<div style="padding:10px 14px;background:#fafafa;border-radius:10px;margin-bottom:8px;border:1.5px solid var(--grayb);">
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:.88rem;">
+        <input type="checkbox" class="cw-row-cb" data-vehicle="${esc(r.vehicle||'')}" data-type="${esc(r.workType||'')}" data-val="${r.rowWorkValue||0}" checked ${pendingCount===1?'disabled':''} style="width:18px;height:18px;"/>
+        <span><strong>${esc(r.vehicle||'N/A')}</strong> — ${wtLabel(r.workType)} ${r.rowWorkValue>0?'<span style="color:var(--p);font-weight:700;">('+inr(r.rowWorkValue)+')</span>':''}</span>
+      </label>
+    </div>`;
+  }).join('');
+}
+
+async function openCloseWork(key){
+  closingWorkId = key;
+  closeModal('workDetailModal');
+  const body = document.getElementById('cwBody');
+  const sub  = document.getElementById('cwSubmitBtn');
+  if(sub) sub.style.display = 'none';
+  body.innerHTML = '<div style="padding:24px;text-align:center;color:var(--gray);">⏳ Checking payments…</div>';
+  openModal('closeWorkModal');
+
+  // Pull fresh numbers so the dues shown are current
+  try { await loadAllData(); } catch(e){ console.warn('Refresh before close failed:', e); }
+  if(closingWorkId !== key) return; // window was re-opened for another work meanwhile
+
+  const w = allWorks.find(x=>x._key===key);
+  if(!w) { body.innerHTML = '<div style="padding:16px;color:var(--r);font-weight:700;">❌ Work not found</div>'; return; }
+
+  if(w.status==='done') {
+    body.innerHTML = '<div style="background:#dcfce7;border:1.5px solid #bbf7d0;border-radius:10px;padding:14px 16px;font-weight:700;color:#166534;">✅ This work is already closed.</div>';
+    return;
   }
 
-  // Show expiry field based on selected types
-  // completion fields built when step 2 is shown
-  document.querySelectorAll('.cw-row-cb').forEach(cb => cb.addEventListener('change', ()=>{}));
+  const wv   = Number(w.workValue)||0;
+  const paid = Number(w.totalPaid!=null ? w.totalPaid : (w.amount||0))||0;
+  const due  = workDueAmount(w);
+  const box = (label, val, bg, bd, col) => `<div style="background:${bg};border:1px solid ${bd};border-radius:10px;padding:10px;text-align:center;">
+      <div style="font-size:.64rem;font-weight:700;color:${col};margin-bottom:3px;">${label}</div>
+      <div style="font-family:var(--font-num);font-size:1.05rem;font-weight:700;color:${col};">${val}</div></div>`;
 
-  closeModal('workDetailModal');
-  openModal('closeWorkModal');
+  let html = `<div style="font-size:.85rem;margin-bottom:12px;"><strong>#${w.workNum}</strong> · ${esc(w.ownerName||w.clientName)} · <span style="font-family:var(--font-num);">${esc(dedupVeh(w.vehicles||w.vehicle))}</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:14px;">
+      ${box('WORK VALUE', wv?inr(wv):'—', 'var(--bg2)', 'var(--grayb)', 'var(--text2,#334155)')}
+      ${box('PAID', inr(paid), 'var(--gl)', '#86efac', 'var(--gd)')}
+      ${box('DUE', inr(due), due>0?'var(--rl)':'var(--gl)', due>0?'#fca5a5':'#86efac', due>0?'var(--rd)':'var(--gd)')}
+    </div>`;
+
+  if(due > 0) {
+    html += `<div style="background:#fee2e2;border:1.5px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:14px;">
+        <div style="font-weight:800;color:#be123c;font-size:.9rem;">❌ Cannot close — dues pending</div>
+        <div style="font-size:.82rem;color:#be123c;margin-top:4px;">The client still owes <strong>${inr(due)}</strong>. Record the client's payment in <strong>Payments page → Add Entry → Credit</strong>, linked to Work #${w.workNum}, then close the work.</div>
+      </div>
+      <button class="btn btn-outline" onclick="closeModal('closeWorkModal');showPage('payments')" style="font-size:.82rem;">Go to Payments Page</button>`;
+    if(sub) sub.style.display = 'none';
+  } else {
+    html += `<div style="background:#dcfce7;border:1.5px solid #bbf7d0;border-radius:10px;padding:12px 16px;margin-bottom:14px;">
+        <div style="font-weight:800;color:#166534;font-size:.9rem;">✅ All payments received — no dues</div>
+        <div style="font-size:.82rem;color:#166534;margin-top:4px;">This work can be closed.</div>
+      </div>
+      <div style="font-size:.83rem;color:var(--gray);margin-bottom:8px;">Items being closed:</div>
+      <div id="cwRowCheckboxes">${cwItemsHtml(w)}</div>
+      <div class="field" style="margin-top:12px;">
+        <label>Closing Notes (optional)</label>
+        <textarea id="closeNotes" placeholder="Any remarks…" style="min-height:48px;"></textarea>
+      </div>`;
+    if(sub) { sub.style.display = ''; sub.disabled = false; sub.textContent = '🔒 Close Work'; }
+  }
+  body.innerHTML = html;
 }
 
 // ── Shared expiry fields (used by Complete Work modal AND Work Detail card) ──
@@ -8741,122 +8902,6 @@ function expiryFieldsHtml(prefix, types, w, saved, lockFilled) {
   return html;
 }
 
-function cwBuildCompletionFields() {
-  const w = allWorks.find(x=>x._key===closingWorkId);
-  if(!w) return;
-  const checked = [...document.querySelectorAll('.cw-row-cb:checked')];
-  const types = checked.map(cb=>cb.dataset.type);
-  const cf = document.getElementById('cwCompletionFields');
-  if(!cf) return;
-  let saved = {};
-  try { saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
-  // Pre-fill anything already saved from the work detail screen
-  cf.innerHTML = expiryFieldsHtml('cw', types, w, saved, false);
-  const ef = document.getElementById('expiryField'); if(ef) ef.style.display = 'none';
-}
-
-function cwGetCompletionExtras() { return readExpiryFields('cw'); }
-
-async function cwCheckPayments() {
-  // Anti-double-click
-  const btn = document.getElementById('cwCheckPayBtn');
-  if(btn && btn.dataset.checking==='1') { toast('Already checking, please wait…','warn'); return; }
-  if(btn) { btn.dataset.checking='1'; btn.textContent='⏳ Checking…'; btn.disabled=true; }
-
-  try {
-    const checked = [...document.querySelectorAll('.cw-row-cb:checked')];
-    if(!checked.length) { toast('Select at least one item to complete','warn'); return; }
-
-    const w = allWorks.find(x=>x._key===closingWorkId);
-    if(!w) return;
-
-    // Fetch fresh ledger data from Supabase for this work
-    const {data: freshLedger} = await _sb.from('ledger').select('*')
-      .or(`work_ref.ilike.#${w.workNum} —%`);
-
-    const allEntries = (freshLedger||[]).map(r=>({...toCamel(r),_key:r.id}));
-
-    // DEBIT entries from Payments page linked to this work (expenses we paid FOR work)
-    const pmtDebits = allEntries.filter(l => {
-      try {
-        const meta = JSON.parse(l.receiptUrls||'{}');
-        return meta.is_payment_entry && meta.payment_work_key === closingWorkId && l.type === 'debit';
-      } catch(e) { return false; }
-    });
-
-    // RTO Inside Spend entries for this work
-    const rtoEntries = allEntries.filter(l =>
-      (l.ospEntry===true || (l.type==='debit' && (l.description||'').startsWith('RTO Inside Spend:')))
-    );
-
-    const totalExpenses = pmtDebits.reduce((s,l)=>s+(l.amount||0),0)
-      + rtoEntries.reduce((s,l)=>s+(l.amount||0),0);
-
-    const workValue = w.workValue || 0;
-
-    const statusEl = document.getElementById('cwPaymentStatus');
-    let html = '<div style="margin-bottom:14px;">';
-    html += `<div style="font-weight:800;font-size:.9rem;margin-bottom:10px;">Items being completed:</div>`;
-    checked.forEach(cb=>{
-      html += `<div style="padding:8px 12px;background:#eff6ff;border-radius:8px;margin-bottom:6px;font-size:.85rem;">
-        ✅ <strong>${esc(cb.dataset.vehicle||'N/A')}</strong> — ${wtLabel(cb.dataset.type)}
-        ${cb.dataset.val>0?`<span style="color:var(--p);font-weight:700;margin-left:6px;">(${inr(parseFloat(cb.dataset.val))})</span>`:''}
-      </div>`;
-    });
-    html += '</div>';
-
-    // Show expense status
-    if(totalExpenses > 0) {
-      // Expenses found — list them
-      html += `<div style="background:#dcfce7;border:1.5px solid #bbf7d0;border-radius:10px;padding:12px 16px;margin-bottom:14px;">
-        <div style="font-weight:800;color:#166534;font-size:.9rem;">✅ Expense Payments Found</div>
-        <div style="font-size:.82rem;color:#166534;margin-top:6px;">Total expenses recorded: <strong>${inr(totalExpenses)}</strong></div>
-        ${pmtDebits.length>0?`<div style="margin-top:8px;border-top:1px solid #bbf7d0;padding-top:8px;">
-          ${pmtDebits.map(l=>`<div style="display:flex;justify-content:space-between;font-size:.78rem;padding:3px 0;">
-            <span>💳 ${esc(l.bank||'—')} · ${esc(l.date||'—')}</span>
-            <span style="font-weight:700;">-${inr(l.amount||0)}</span>
-          </div>`).join('')}
-        </div>`:''}
-        ${rtoEntries.length>0?`<div style="margin-top:6px;border-top:1px solid #bbf7d0;padding-top:6px;">
-          ${rtoEntries.map(l=>`<div style="display:flex;justify-content:space-between;font-size:.78rem;padding:3px 0;">
-            <span>🏢 RTO · ${esc(l.date||'—')}</span>
-            <span style="font-weight:700;">-${inr(l.amount||0)}</span>
-          </div>`).join('')}
-        </div>`:''}
-      </div>`;
-      document.getElementById('cwSubmitBtn').style.display = '';
-    } else {
-      // No expenses found
-      html += `<div style="background:#fee2e2;border:1.5px solid #fecaca;border-radius:10px;padding:12px 16px;margin-bottom:14px;">
-        <div style="font-weight:800;color:#be123c;font-size:.9rem;">❌ No Expense Payment Found</div>
-        <div style="font-size:.82rem;color:#be123c;margin-top:4px;">No debit expense recorded in <strong>Payments page</strong> for this work.</div>
-        <div style="font-size:.78rem;color:#be123c;margin-top:6px;">Go to <strong>Payments page → Add Entry → Debit</strong> and link it to Work #${w.workNum} before completing.</div>
-      </div>
-      <div style="display:flex;gap:8px;margin-top:4px;">
-        <button class="btn btn-gray" onclick="cwBackToStep1()">← Back</button>
-        <button class="btn btn-outline" onclick="closeModal('closeWorkModal');showPage('payments')" style="font-size:.82rem;">Go to Payments Page</button>
-      </div>`;
-      document.getElementById('cwSubmitBtn').style.display = 'none';
-    }
-
-    statusEl.innerHTML = html;
-    document.getElementById('cwStep1').style.display = 'none';
-    document.getElementById('cwStep2').style.display = 'block';
-    cwBuildCompletionFields();
-
-  } catch(e) {
-    toast('Error checking payments: '+e.message,'error');
-    console.error(e);
-  } finally {
-    if(btn) { btn.dataset.checking=''; btn.textContent='Check Payments →'; btn.disabled=false; }
-  }
-}
-
-function cwBackToStep1() {
-  document.getElementById('cwStep1').style.display = 'block';
-  document.getElementById('cwStep2').style.display = 'none';
-}
-
 // Stubs for compatibility
 function updatePartialDescFromCheckboxes(){}
 function closePaySrcChange(sel){}
@@ -8875,11 +8920,27 @@ async function completeWork() {
   if(submitBtn){ submitBtn.dataset.submitting='1'; submitBtn.textContent='⏳ Saving…'; submitBtn.disabled=true; }
 
   try {
+    // Re-verify dues straight from the database right now (what's on screen may be stale)
+    const {data: fresh, error: freshErr} = await _sb.from('works')
+      .select('status,work_value,total_paid,amount,remaining_balance').eq('id', closeWorkKey).single();
+    if(freshErr) throw freshErr;
+    if(fresh.status === 'done') {
+      toast('This work is already closed','warn');
+      closeModal('closeWorkModal'); await loadAllData(); renderWorkTable();
+      return;
+    }
+    const freshDue = workDueAmount(toCamel(fresh));
+    if(freshDue > 0) {
+      toast(`❌ Cannot close — ${inr(freshDue)} still due from client`,'error');
+      openCloseWork(closeWorkKey); // refresh the window with the current numbers
+      return;
+    }
+
     const checked = [...document.querySelectorAll('.cw-row-cb:checked')];
     const notes = document.getElementById('closeNotes')?.value.trim()||'';
-    let _savedEx = {};
-    try { _savedEx = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
-    const compExtras = {..._savedEx, ...cwGetCompletionExtras()};
+    // Expiry details come from "Add Details" (saved on the work earlier)
+    let compExtras = {};
+    try { compExtras = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
     // Pick the most relevant expiry for the legacy expiryDate field
     const expiry = compExtras.insExpiry || compExtras.fitnessExpiry || compExtras.permitExpiry ||
                    compExtras.dlExpiry || compExtras.pucExpiry || compExtras.roadTaxExpiry || '';
@@ -8896,26 +8957,8 @@ async function completeWork() {
       const thisKey = ((r.vehicle||'') + ' — ' + wtLabelPlain(r.workType)).toLowerCase().trim();
       return !doneParts.some(d => d.trim().toLowerCase() === thisKey);
     });
+    if(!checked.length && totalPendingItems.length > 0) { toast('Select at least one item to close','warn'); return; }
     const isFullyDone = newlyDone.length >= totalPendingItems.length;
-
-    // Upload documents (optional) — never replaces an existing document; extra files are appended
-    let photoData = w.receiptPhoto || '';
-    const extraDocs = [];
-    const fileInputs = document.querySelectorAll('#docUploadList input[type=file]');
-    for(const _inp of fileInputs) {
-      for(const file of (_inp.files||[])) {
-        try {
-          const url = await uploadDocToStorage(file, closeWorkKey);
-          if(!url) continue;
-          if(!photoData) photoData = url;
-          else extraDocs.push({name:file.name, url, type:file.type, uploadedAt:Date.now(), by:currentUser.name});
-        } catch(e){ console.warn('Upload failed:', e); }
-      }
-    }
-    if(extraDocs.length) {
-      try { await appendDocsToWork(closeWorkKey, extraDocs); }
-      catch(e){ console.warn('Could not save extra documents:', e); }
-    }
 
     const now = new Date();
     const updates = {
@@ -8925,20 +8968,21 @@ async function completeWork() {
       completedTime: now.toLocaleTimeString('en-IN'),
       completedTimestamp: now.getTime(),
       closeNotes: notes,
-      receiptPhoto: photoData,
-      expiryDate: expiry||'',
-      expiryNational: compExtras.permitExpiryNational||'',
+      receiptPhoto: w.receiptPhoto||'',
+      expiryDate: expiry || w.expiryDate || '',
+      expiryNational: compExtras.permitExpiryNational || w.expiryNational || '',
       completionExtras: JSON.stringify(compExtras),
       miscExpense: 0, miscReason: '',
       partialDesc: allDoneNow.join(', ')
     };
 
-    await _sb.from('works').update(toSnake(updates)).eq('id', closeWorkKey);
+    const {error: closeErr} = await _sb.from('works').update(toSnake(updates)).eq('id', closeWorkKey);
+    if(closeErr) throw closeErr;
     await loadAllData();
     renderWorkTable();
     renderDashboard();
     updateSidebarBadges();
-    toast(isFullyDone ? '✅ Work marked complete!' : '⏳ Partial completion saved!', 'success');
+    toast(isFullyDone ? '🔒 Work closed!' : '⏳ Selected items closed — work still has pending items', 'success');
     // Auto-create expiry follow-up if expiry was set during completion
     if(expiry && isFullyDone) autoCreateExpiryFollowup(closeWorkKey, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, expiry);
     closeModal('closeWorkModal');
@@ -8946,14 +8990,14 @@ async function completeWork() {
     // WhatsApp prompt
     if(w.phone) {
       const compMsg = isFullyDone
-        ? `Hello ${w.ownerName||w.clientName}! 🙏\n\n✅ Your work (#${w.workNum} — ${wtLabel(w.workType)}) has been *successfully completed* at Nandan Legal Services.${expiry?'\n\n📅 Document Expiry: '+fmtDate(expiry):''}\n\n📋 *Client ID: ${w.clientId||'—'}*\n\nTrack your work status anytime:\nhttps://nandanlegalservices.in/?track=${w.clientId||''}\n\nRegards,\nTeam Nandan Legal Services`
+        ? `Hello ${w.ownerName||w.clientName}! 🙏\n\n✅ Your work (#${w.workNum} — ${workTypesLabel(w)}) has been *successfully completed* at Nandan Legal Services.${expiry?'\n\n📅 Document Expiry: '+fmtDate(expiry):''}\n\n📋 *Client ID: ${w.clientId||'—'}*\n\nTrack your work status anytime:\nhttps://nandanlegalservices.in/?track=${w.clientId||''}\n\nRegards,\nTeam Nandan Legal Services`
         : `Hello ${w.ownerName||w.clientName}! 🙏\n\nYour work (#${w.workNum}) has been *partially completed*. Completed: ${newlyDone.join(', ')}\n\n📋 *Client ID: ${w.clientId||'—'}*\n\nRegards,\nTeam Nandan Legal Services`;
       const waUrl = 'https://wa.me/91'+w.phone+'?text='+encodeURIComponent(compMsg);
       if(confirm('Send WhatsApp completion message to client?')) window.open(waUrl,'_blank');
     }
   } catch(e){ console.error(e); toast('Error: '+e.message,'error'); }
   finally {
-    if(submitBtn){ submitBtn.dataset.submitting=''; submitBtn.textContent='✅ Mark Complete'; submitBtn.disabled=false; }
+    if(submitBtn){ submitBtn.dataset.submitting=''; submitBtn.textContent='🔒 Close Work'; submitBtn.disabled=false; }
   }
 }
 
@@ -9361,7 +9405,7 @@ function renderDues() {
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <div style="font-weight:800;font-size:.97rem;">${esc(c.name)}</div>
-            ${c.clientId?`<span class="badge bb" style="font-size:.68rem;cursor:pointer;" onclick="navigator.clipboard?.writeText('${esc(c.clientId)}');toast('Client ID copied','success')" title="Click to copy">${esc(c.clientId)} 📋</span>`:''}
+            ${c.clientId?`<span class="badge bb" style="font-size:.68rem;cursor:pointer;" onclick="copyText('${esc(c.clientId)}').then(()=>toast('Client ID copied','success'))" title="Click to copy">${esc(c.clientId)} 📋</span>`:''}
           </div>
           <div style="font-size:.78rem;color:var(--gray);margin-top:3px;">
             ${c.phone?`📱 ${esc(c.phone)}`:''}
@@ -10548,7 +10592,8 @@ function searchOspWork() {
     if(w.status==='done'||w.status==='pending_verification'||w.status==='rejected') return false;
     const vehStr = (w.vehicles||w.vehicle||'').toUpperCase();
     if(vehStr.includes(veh)) return true;
-    return vehStr.split(',').map(v=>v.trim()).some(v=>v.includes(veh)||veh.includes(v));
+    // .filter(Boolean): works with no vehicle (e.g. DL) used to match every search
+    return vehStr.split(',').map(v=>v.trim()).filter(Boolean).some(v=>v.includes(veh)||veh.includes(v));
   });
   const res = document.getElementById('ospSearchResult');
   if(!matches.length){
@@ -10562,7 +10607,7 @@ function searchOspWork() {
   } else {
     res.innerHTML=`<div style="font-weight:800;margin-bottom:8px;">Multiple open works found — select one:</div>`+
       matches.map(w=>`<div style="border:1.5px solid var(--grayb);border-radius:var(--rads);padding:10px;margin-bottom:8px;cursor:pointer;background:var(--graylite);" onclick="selectOspWork(${JSON.stringify(w).replace(/"/g,'&quot;')},this)">
-        <strong>#${w.workNum}</strong> — ${esc(w.ownerName||w.clientName)} — ${esc(dedupVeh(w.vehicles||w.vehicle))} — ${esc(wtLabel(w.workType))}
+        <strong>#${w.workNum}</strong> — ${esc(w.ownerName||w.clientName)} — ${esc(dedupVeh(w.vehicles||w.vehicle))} — ${esc(workTypesLabel(w))}
       </div>`).join('');
     document.getElementById('ospEntryForm').style.display='none';
   }
@@ -12284,7 +12329,7 @@ async function clientTrack(){
       <div style="font-size:1.4rem;font-weight:900;color:#a5b4fc;letter-spacing:5px;font-family:monospace;">${esc(cid)}</div>
       <div style="font-size:.78rem;color:rgba(255,255,255,.5);margin-top:4px;">📞 ${esc(w0.phone||'—')}</div>
     </div>
-    <button onclick="navigator.clipboard.writeText('${esc(cid)}').then(()=>{this.textContent='✅ Copied!';setTimeout(()=>this.textContent='Copy ID',1500)})" style="background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);color:rgba(255,255,255,.7);padding:6px 12px;border-radius:8px;font-size:.72rem;cursor:pointer;flex-shrink:0;">Copy ID</button>
+    <button onclick="copyText('${esc(cid)}').then(()=>{this.textContent='✅ Copied!';setTimeout(()=>this.textContent='Copy ID',1500)})" style="background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);color:rgba(255,255,255,.7);padding:6px 12px;border-radius:8px;font-size:.72rem;cursor:pointer;flex-shrink:0;">Copy ID</button>
   </div>`;
 
   html += `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:20px;">
@@ -12331,7 +12376,7 @@ async function clientTrack(){
     html += `<div style="background:#fff;border-radius:16px;border:1.5px solid #e2e8f0;padding:18px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.05);">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:10px;">
         <div>
-          <div style="font-weight:800;font-size:.95rem;color:#1e293b;">${wtLabel(w.workType)}${w.othersSpecify?' — '+esc(w.othersSpecify):''}</div>
+          <div style="font-weight:800;font-size:.95rem;color:#1e293b;">${workTypesLabel(w)}${w.othersSpecify?' — '+esc(w.othersSpecify):''}</div>
           <div style="font-size:.78rem;color:#64748b;font-family:monospace;font-weight:600;margin-top:3px;">${esc(vd)}</div>
         </div>
         <span style="background:${stBg};color:${stColor};padding:4px 12px;border-radius:20px;font-size:.72rem;font-weight:800;white-space:nowrap;flex-shrink:0;">${stLabel}</span>
@@ -12921,8 +12966,8 @@ function dashLookupChassisEngine() {
   resultEl.innerHTML = `
     <div style="background:var(--bg2);border-radius:10px;padding:12px;border:1px solid var(--grayb);">
       <div style="font-weight:800;font-size:.88rem;margin-bottom:8px;font-family:var(--font-num);">${esc(veh)}</div>
-      ${chassis ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--grayb);"><span style="font-size:.78rem;color:var(--text3);font-weight:600;">Chassis (last 5)</span><span style="font-family:var(--font-num);font-weight:700;font-size:.95rem;cursor:pointer;color:var(--p);" onclick="navigator.clipboard.writeText(\''+esc(chassis)+'\').then(()=>toast(\'Chassis copied!\',\'success\'))" title="Click to copy">'+esc(chassis)+' 📋</span></div>' : '<div style="font-size:.78rem;color:var(--text3);padding:4px 0;">Chassis: Not found</div>'}
-      ${engine ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;"><span style="font-size:.78rem;color:var(--text3);font-weight:600;">Engine (last 5)</span><span style="font-family:var(--font-num);font-weight:700;font-size:.95rem;cursor:pointer;color:var(--p);" onclick="navigator.clipboard.writeText(\''+esc(engine)+'\').then(()=>toast(\'Engine copied!\',\'success\'))" title="Click to copy">'+esc(engine)+' 📋</span></div>' : '<div style="font-size:.78rem;color:var(--text3);padding:4px 0;">Engine: Not found</div>'}
+      ${chassis ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--grayb);"><span style="font-size:.78rem;color:var(--text3);font-weight:600;">Chassis (last 5)</span><span style="font-family:var(--font-num);font-weight:700;font-size:.95rem;cursor:pointer;color:var(--p);" onclick="copyText(\''+esc(chassis)+'\').then(()=>toast(\'Chassis copied!\',\'success\'))" title="Click to copy">'+esc(chassis)+' 📋</span></div>' : '<div style="font-size:.78rem;color:var(--text3);padding:4px 0;">Chassis: Not found</div>'}
+      ${engine ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;"><span style="font-size:.78rem;color:var(--text3);font-weight:600;">Engine (last 5)</span><span style="font-family:var(--font-num);font-weight:700;font-size:.95rem;cursor:pointer;color:var(--p);" onclick="copyText(\''+esc(engine)+'\').then(()=>toast(\'Engine copied!\',\'success\'))" title="Click to copy">'+esc(engine)+' 📋</span></div>' : '<div style="font-size:.78rem;color:var(--text3);padding:4px 0;">Engine: Not found</div>'}
     </div>`;
 }
 
@@ -13097,6 +13142,13 @@ const wtPlainLabels={
   'RoadTax-OTT':'Road Tax (OTT)','RoadTax-Quarterly':'Road Tax (Quarterly)'
 };
 function wtLabelPlain(t){return wtPlainLabels[t]||t||'—';}
+// All distinct work types of a work (multi-vehicle / multi-type works used to show only the first one)
+function workTypesOf(w){
+  let items=[]; try{ items=JSON.parse(w.vehicleWorkItems||'[]'); }catch(e){}
+  const types=[...new Set((Array.isArray(items)?items:[]).map(r=>r&&r.workType).filter(Boolean))];
+  return types.length ? types : [w.workType].filter(Boolean);
+}
+function workTypesLabel(w, sep){ const t=workTypesOf(w); return t.length ? t.map(x=>wtLabel(x)).join(sep||' + ') : wtLabel(w.workType); }
 function wtBadge(w){
   try {
     const items = JSON.parse(w.vehicleWorkItems||'[]');
@@ -13106,7 +13158,7 @@ function wtBadge(w){
       return types.map(t=>`<span class="badge ${wtClasses[t]||'bgr'}" style="margin-bottom:2px;display:inline-block;">${wtLabel(t)}</span>`).join(' ');
     }
   } catch(e) {}
-  return `<span class="badge ${wtClasses[w.workType]||'bgr'}">${wtLabel(w.workType)}</span>`;
+  return workTypesOf(w).map(t=>`<span class="badge ${wtClasses[t]||'bgr'}">${wtLabel(t)}</span>`).join(' ') || `<span class="badge bgr">${wtLabel(w.workType)}</span>`;
 }
 function payBadge(w){
   // Try to render all payment modes from the full payModes array
@@ -13209,7 +13261,7 @@ function showFirebaseRulesGuide() {
       </div>
       <p style="font-size:.78rem;color:var(--g);font-weight:700;margin:0 0 14px;">✅ These rules ensure only logged-in staff can access your data. Clients can only read their own tracking info.</p>
       <div style="display:flex;gap:8px;">
-        <button onclick="navigator.clipboard.writeText(${JSON.stringify(rules)}).then(()=>toast('Rules copied!','success'))" class="btn btn-primary" style="flex:1;">📋 Copy Rules</button>
+        <button onclick="copyText(${esc(JSON.stringify(rules))}).then(()=>toast('Rules copied!','success'))" class="btn btn-primary" style="flex:1;">📋 Copy Rules</button>
         <button onclick="this.closest('div[style*=fixed]').remove()" class="btn btn-gray">Close</button>
       </div>
     </div>`;
@@ -13780,6 +13832,31 @@ function markBackupDone() { try{localStorage.setItem('officeOS_lastBackup',Date.
 // Hook backup reminder into export
 
 function esc(s){if(s==null)return '';return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+// Copy text to clipboard. navigator.clipboard is missing on http:// pages and in some
+// phone/in-app browsers, which used to crash every "click to copy". Falls back to execCommand.
+// Resolves only when the copy really worked; on failure tells the user and never resolves
+// (so callers' "Copied!" messages don't show falsely).
+function copyText(text) {
+  text = String(text==null ? '' : text);
+  const fallback = () => new Promise(resolve => {
+    let ok = false;
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly','');
+      ta.style.cssText = 'position:fixed;top:-1000px;left:-1000px;opacity:0;';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+      ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch(e) { ok = false; }
+    if(ok) resolve();
+    else { try { toast('Could not copy automatically — please copy it manually: '+text, 'warn'); } catch(e){} }
+  });
+  if(navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text).catch(() => fallback());
+  }
+  return fallback();
+}
 function dedupVeh(s){if(!s)return '';return [...new Set(String(s).split(',').map(v=>v.trim()).filter(Boolean))].join(', ');}
 function openModal(id){document.getElementById(id).classList.add('show');}
 function closeModal(id){document.getElementById(id).classList.remove('show');}
@@ -13810,7 +13887,7 @@ function toast(msg,type=''){const el=document.createElement('div');el.className=
   <div style="background:#0f1f3a;color:rgba(255,255,255,.5);text-align:center;padding:20px;font-size:.75rem;border-top:1px solid rgba(255,255,255,.08);">
     <div style="margin-bottom:4px;"><strong style="color:#fff;">Nandan Legal Services</strong> &nbsp;·&nbsp; RTO Work Specialists</div>
     <div>
-      📞 <a href="tel:9450556304" onclick="navigator.clipboard.writeText('9450556304').then(()=>{this.textContent='✅ Copied!';setTimeout(()=>this.textContent='94505 56304',1500)})" style="color:var(--acc);text-decoration:none;font-weight:600;cursor:pointer;">94505 56304</a>
+      📞 <a href="tel:9450556304" onclick="copyText('9450556304').then(()=>{this.textContent='✅ Copied!';setTimeout(()=>this.textContent='94505 56304',1500)})" style="color:var(--acc);text-decoration:none;font-weight:600;cursor:pointer;">94505 56304</a>
       &nbsp;·&nbsp;
       <a href="https://nandanlegalservices.in" target="_blank" style="color:var(--acc);text-decoration:none;">nandanlegalservices.in</a>
     </div>
