@@ -3047,7 +3047,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
     </div>
     <div class="g2" style="margin-bottom:12px;">
       <div class="field"><label>Amount Received (₹)</label><input type="number" id="ew_amount" min="0"/></div>
-      <div></div>
+      <div class="field"><label>Work Date *</label><input type="date" id="ew_date"/></div>
     </div>
     <div class="field"><label>Notes</label><textarea id="ew_notes"></textarea></div>
     <div class="md-foot">
@@ -9540,13 +9540,16 @@ async function saveMdUpdate(){
 
 // ============================================================
 // DD/MM/YYYY DATE BOXES (Indian format) everywhere
-// The browser's own date box shows MM/DD on devices set to US English. Every
-// <input type="date"> gets a DD/MM/YYYY text box in front of it (with a 📅 picker
-// button); the original stays hidden behind it, so all existing code keeps reading
-// and setting .value exactly as before (YYYY-MM-DD, never ambiguous).
+// Works like the browser's own date box: day | month | year are separate parts.
+//  • click a part to change just that part  • typing jumps to the next part (no "/" needed)
+//  • ↑/↓ change the part  • Backspace clears only that part  • ← → move between parts
+//  • 📅 opens the calendar; on phones a tap opens the calendar
+// The original <input type="date"> stays hidden behind it, so all existing code keeps
+// reading/setting .value exactly as before (YYYY-MM-DD).
 // ============================================================
 (function(){
   const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const pad = (n, l) => String(n).padStart(l, '0');
   const isoToDmy = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v||''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
   function dmyToIso(t){
     t = String(t||'').trim(); if(!t) return '';
@@ -9555,22 +9558,24 @@ async function saveMdUpdate(){
     let d = +m[1], mo = +m[2], y = +m[3]; if(y < 100) y += 2000;
     const dt = new Date(y, mo-1, d);
     if(dt.getFullYear()!==y || dt.getMonth()!==mo-1 || dt.getDate()!==d) return null;
-    return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    return `${y}-${pad(mo,2)}-${pad(d,2)}`;
   }
   window.dmyToIso = dmyToIso; window.isoToDmy = isoToDmy;
+  const RANGES = [[0,2],[3,5],[6,10]];
+  const isTouch = () => window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
   function enhance(inp){
     if(inp.dataset.dmy || inp.type !== 'date') return;
     inp.dataset.dmy = '1';
     const wrap = document.createElement('span');
     wrap.className = 'dmy-wrap';
-    // the wrapper takes the original box's place in the layout
     ['flex','width','minWidth','maxWidth','marginTop','marginBottom','marginLeft','marginRight'].forEach(k=>{ if(inp.style[k]) wrap.style[k] = inp.style[k]; });
     const txt = document.createElement('input');
-    txt.type = 'text'; txt.className = 'dmy-text'; txt.placeholder = 'DD/MM/YYYY'; txt.maxLength = 10;
+    txt.type = 'text'; txt.className = 'dmy-text'; txt.placeholder = 'dd/mm/yyyy'; txt.spellcheck = false;
     txt.setAttribute('inputmode','numeric'); txt.setAttribute('autocomplete','off');
     txt.style.cssText = inp.style.cssText;
     txt.style.margin = '0'; txt.style.width = '100%'; txt.style.minWidth = '0'; txt.style.flex = '1'; txt.style.paddingRight = '34px';
+    txt.style.fontVariantNumeric = 'tabular-nums';
     if(inp.title) txt.title = inp.title;
     if(inp.hasAttribute('tabindex')) txt.setAttribute('tabindex', inp.getAttribute('tabindex'));
     const btn = document.createElement('button');
@@ -9579,54 +9584,149 @@ async function saveMdUpdate(){
     wrap.appendChild(txt); wrap.appendChild(btn); wrap.appendChild(inp);
     inp.classList.add('dmy-native'); inp.tabIndex = -1;
 
-    const sync = () => { txt.value = isoToDmy(desc.get.call(inp)); txt.disabled = inp.disabled; btn.disabled = inp.disabled; txt.style.borderColor = ''; };
-    // code that sets .value (today's date, form resets, saved values) updates the DD/MM box too
+    // parts: [day, month, year] as strings ('' = empty)
+    let parts = ['', '', ''], seg = 0, buf = '';
+    const fromNative = () => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(desc.get.call(inp)||''); parts = m ? [m[3], m[2], m[1]] : ['', '', '']; buf = ''; };
+    const focused = () => document.activeElement === txt;
+    const render = () => {
+      const empty = !parts[0] && !parts[1] && !parts[2];
+      txt.value = (empty && !focused()) ? '' : `${parts[0]||'dd'}/${parts[1]||'mm'}/${parts[2]||'yyyy'}`;
+      if(focused()) { try { txt.setSelectionRange(RANGES[seg][0], RANGES[seg][1]); } catch(e){} }
+    };
+    const sync = () => { fromNative(); txt.disabled = inp.disabled; btn.disabled = inp.disabled; txt.style.borderColor = ''; render(); };
     Object.defineProperty(inp, 'value', { configurable: true,
       get(){ return desc.get.call(inp); },
       set(v){ desc.set.call(inp, v); sync(); } });
     sync();
     new MutationObserver(sync).observe(inp, {attributes:true, attributeFilter:['disabled','value']});
 
-    // typed digits auto-format: 12122026 → 12/12/2026
-    txt.addEventListener('input', ()=>{
-      if(txt.value.includes('/')) return;
-      const dg = txt.value.replace(/\D/g,'').slice(0,8);
-      txt.value = dg.length>4 ? `${dg.slice(0,2)}/${dg.slice(2,4)}/${dg.slice(4)}` : dg.length>2 ? `${dg.slice(0,2)}/${dg.slice(2)}` : dg;
-    });
-    const commit = () => {
-      const iso = dmyToIso(txt.value);
-      const prev = desc.get.call(inp);
-      if(iso === null){
-        txt.style.borderColor = 'var(--r)';
-        try { toast('Enter the date as DD/MM/YYYY, e.g. 25/12/2026','warn'); } catch(e){}
-        txt.value = isoToDmy(prev); setTimeout(()=>{ txt.style.borderColor=''; }, 1500); return;
+    const say = (m) => { try { toast(m,'warn'); } catch(e){} };
+    // complete & valid → write to the real date box (fires its change handlers)
+    const tryCommit = (quiet) => {
+      if(!parts[0] && !parts[1] && !parts[2]) {
+        if(desc.get.call(inp) !== '') { desc.set.call(inp, ''); inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); }
+        return true;
       }
-      if(iso && inp.max && iso > inp.max){ try { toast('That date is after the latest allowed date ('+isoToDmy(inp.max)+')','warn'); } catch(e){} txt.value = isoToDmy(prev); return; }
-      if(iso && inp.min && iso < inp.min){ try { toast('That date is before the earliest allowed date ('+isoToDmy(inp.min)+')','warn'); } catch(e){} txt.value = isoToDmy(prev); return; }
-      txt.value = isoToDmy(iso);
-      if(iso !== prev){
-        desc.set.call(inp, iso);
-        inp.dispatchEvent(new Event('input', {bubbles:true}));
-        inp.dispatchEvent(new Event('change', {bubbles:true}));
-      }
+      if(!(parts[0] && parts[1] && parts[2].length === 4)) return false;
+      const iso = dmyToIso(`${parts[0]}/${parts[1]}/${parts[2]}`);
+      if(iso === null) { if(!quiet) { txt.style.borderColor='var(--r)'; say('That date does not exist — check day and month'); } return false; }
+      if(inp.max && iso > inp.max) { if(!quiet) say('That date is after the latest allowed date ('+isoToDmy(inp.max)+')'); return false; }
+      if(inp.min && iso < inp.min) { if(!quiet) say('That date is before the earliest allowed date ('+isoToDmy(inp.min)+')'); return false; }
+      txt.style.borderColor = '';
+      if(iso !== desc.get.call(inp)) { desc.set.call(inp, iso); inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); }
+      return true;
     };
-    txt.addEventListener('change', commit);
-    txt.addEventListener('keydown', e=>{ if(e.key==='Enter'){ commit(); } });
-    // picking from the calendar
+    const go = (s) => { seg = Math.max(0, Math.min(2, s)); buf = ''; render(); };
+    const typeDigit = (k) => {
+      if(seg === 2) {
+        buf = (buf + k).slice(-4);
+        parts[2] = buf.length === 4 ? buf : buf.padStart(4, '0');
+        if(buf.length === 4) { buf = ''; tryCommit(true); render(); } else render();
+        return;
+      }
+      const max1 = seg === 0 ? 3 : 1;           // first digit above this can only be a single-digit day/month
+      if(!buf) {
+        if(+k > max1) { parts[seg] = pad(k, 2); tryCommit(true); go(seg + 1); return; }
+        buf = k; parts[seg] = pad(k, 2); render(); return;
+      }
+      let v = +(buf + k);
+      const lim = seg === 0 ? 31 : 12;
+      if(v === 0) v = 1;
+      if(v > lim) v = +k || 1;                    // e.g. 3 then 5 on day → keep 05
+      parts[seg] = pad(v, 2); buf = ''; tryCommit(true); go(seg + 1);
+    };
+    const clearSeg = () => {
+      if(!parts[seg] && seg > 0) seg--;          // already empty → step back like the browser box
+      parts[seg] = ''; buf = ''; render();
+    };
+    const step = (dir) => {
+      const t = new Date();
+      if(seg === 0) { let v = +(parts[0] || t.getDate()); v = parts[0] ? v + dir : v; if(v < 1) v = 31; if(v > 31) v = 1; parts[0] = pad(v, 2); }
+      if(seg === 1) { let v = +(parts[1] || (t.getMonth()+1)); v = parts[1] ? v + dir : v; if(v < 1) v = 12; if(v > 12) v = 1; parts[1] = pad(v, 2); }
+      if(seg === 2) { let v = +(parts[2] || t.getFullYear()); v = parts[2] ? v + dir : v; parts[2] = String(v); }
+      buf = ''; tryCommit(true); render();
+    };
+    // which part (day/month/year) is under the mouse — measured from the text itself
+    let _measure = null;
+    const segFromX = (x) => {
+      const cs = getComputedStyle(txt);
+      if(!_measure) _measure = document.createElement('canvas').getContext('2d');
+      _measure.font = cs.font;
+      const left = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth) - txt.scrollLeft;
+      const shown = txt.value || 'dd/mm/yyyy';
+      const endDay = left + _measure.measureText(shown.slice(0,2)).width + _measure.measureText('/').width/2;
+      const endMon = left + _measure.measureText(shown.slice(0,5)).width + _measure.measureText('/').width/2;
+      return x < endDay ? 0 : (x < endMon ? 1 : 2);
+    };
+    let _focusVal = '', _mouseFocus = false;
+    txt.addEventListener('mousedown', e => {
+      if(txt.disabled || e.button !== 0) return;
+      e.preventDefault();                       // we place the selection ourselves (one part at a time)
+      _mouseFocus = true;
+      if(!focused()) txt.focus();
+      _mouseFocus = false;
+      if(!txt.value || txt.value === '') render();
+      go(segFromX(e.offsetX));
+    });
+    txt.addEventListener('focus', () => {
+      _focusVal = desc.get.call(inp);           // what to go back to if the edit is left half-done or invalid
+      if(_mouseFocus) return;
+      go(0); setTimeout(render, 0);
+    });
+    txt.addEventListener('keydown', e => {
+      if(e.ctrlKey || e.metaKey || e.altKey) return;                 // copy / paste / shortcuts
+      const k = e.key;
+      if(k === 'Tab' || k === 'Escape') return;
+      if(k === 'Unidentified' || e.keyCode === 229) return;           // phone keyboards → handled in beforeinput
+      e.preventDefault();
+      if(/^\d$/.test(k)) typeDigit(k);
+      else if(k === 'Backspace' || k === 'Delete') clearSeg();
+      else if(k === 'ArrowLeft') go(seg - 1);
+      else if(k === 'ArrowRight' || k === '/' || k === '-' || k === '.' || k === ' ') go(seg + 1);
+      else if(k === 'ArrowUp') step(1);
+      else if(k === 'ArrowDown') step(-1);
+      else if(k === 'Home') go(0);
+      else if(k === 'End') go(2);
+      else if(k === 'Enter') tryCommit(false);
+    });
+    txt.addEventListener('beforeinput', e => {                        // phone keyboards
+      e.preventDefault();
+      if(e.inputType === 'insertText' && e.data) { for(const ch of e.data) { if(/\d/.test(ch)) typeDigit(ch); else if('/-. '.includes(ch)) go(seg + 1); } }
+      else if(e.inputType && e.inputType.startsWith('delete')) clearSeg();
+    });
+    txt.addEventListener('paste', e => {
+      e.preventDefault();
+      const iso = dmyToIso((e.clipboardData || window.clipboardData).getData('text'));
+      if(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso); parts = [m[3], m[2], m[1]]; tryCommit(false); render(); }
+      else say('Paste a date like 25/12/2026');
+    });
+    txt.addEventListener('blur', () => {
+      // half-typed or invalid date → put back the date it had before editing (nothing gets wiped by accident)
+      const _complete = (!parts[0] && !parts[1] && !parts[2]) || (parts[0] && parts[1] && parts[2].length === 4);
+      if(!tryCommit(false)) {
+        if(!_complete) say('Date not complete — kept the earlier date');
+        if(desc.get.call(inp) !== _focusVal) { desc.set.call(inp, _focusVal); inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); }
+        fromNative();
+      }
+      buf = ''; render();
+    });
+    // calendar
     inp.addEventListener('change', sync);
     inp.addEventListener('input', sync);
-    btn.addEventListener('click', ()=>{ try { inp.showPicker(); } catch(e) { inp.style.pointerEvents='auto'; inp.focus(); inp.click(); inp.style.pointerEvents=''; } });
-    // keyboard navigation that focuses the original box lands in the DD/MM box
-    inp.addEventListener('focus', ()=>{ if(document.activeElement===inp) txt.focus(); });
+    const openPicker = () => { if(inp.disabled) return; try { inp.showPicker(); } catch(e) { inp.style.pointerEvents='auto'; inp.focus(); inp.click(); inp.style.pointerEvents=''; } };
+    btn.addEventListener('click', openPicker);
+    txt.addEventListener('pointerdown', e => { if(e.pointerType === 'touch' && isTouch()) { e.preventDefault(); openPicker(); } });
+    // keyboard navigation that focuses the original box lands here
+    inp.addEventListener('focus', () => { if(document.activeElement === inp) txt.focus(); });
   }
   function scan(root){
     if(!root || !root.querySelectorAll) return;
-    if(root.tagName==='INPUT') { if(root.type==='date') enhance(root); return; }
+    if(root.tagName === 'INPUT') { if(root.type === 'date') enhance(root); return; }
     root.querySelectorAll('input[type="date"]:not([data-dmy])').forEach(enhance);
   }
   const start = () => {
     scan(document.body);
-    new MutationObserver(muts=>{ for(const m of muts) for(const n of m.addedNodes) if(n.nodeType===1) scan(n); })
+    new MutationObserver(muts => { for(const m of muts) for(const n of m.addedNodes) if(n.nodeType === 1) scan(n); })
       .observe(document.body, {childList:true, subtree:true});
   };
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
@@ -9721,6 +9821,13 @@ function openEditWork(key){
 }
 
 function _doOpenEditWork(w){
+  // work date (stored D/M/YYYY) → date box
+  const _ewd = document.getElementById('ew_date');
+  if(_ewd) {
+    const p = String(w.date||'').split('/');
+    _ewd.max = new Date().toISOString().split('T')[0];
+    _ewd.value = p.length===3 ? `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}` : '';
+  }
   document.getElementById('ew_name').value=w.ownerName||w.clientName||'';
   document.getElementById('ew_clientName').value=w.clientName&&w.clientName!==w.ownerName?w.clientName:'';
   document.getElementById('ew_phone').value=w.phone||'';
@@ -9767,6 +9874,10 @@ async function saveEditWork(){
   if(!ownerName||!phone){toast('Fill all required fields','error');return;}
   if(!/^\d{10}$/.test(phone)){toast('Enter valid 10-digit phone','error');return;}
   if(!rows.length){toast('Add at least one vehicle/work row','error');return;}
+  const _ewDateVal = document.getElementById('ew_date')?.value || '';
+  if(!_ewDateVal){toast('Enter the work date','error');return;}
+  const _ewP = _ewDateVal.split('-').map(Number);
+  const newDate = new Date(_ewP[0], _ewP[1]-1, _ewP[2]).toLocaleDateString('en-IN');
   const workValue = rows.reduce((s,r)=>s+r.rowWorkValue,0);
   const remaining = workValue>0?Math.max(0,workValue-amount):0;
   const primaryRow = rows[0];
@@ -9778,6 +9889,7 @@ async function saveEditWork(){
     const changes = [];
     if(ownerName !== (w.ownerName||'')) changes.push(`Name: "${w.ownerName}" → "${ownerName}"`);
     if(phone !== w.phone) changes.push(`Phone: ${w.phone} → ${phone}`);
+    if(newDate !== (w.date||'')) changes.push(`Work Date: ${w.date||'—'} → ${newDate}`);
     if(Math.abs(workValue-(w.workValue||0))>0) changes.push(`Work Value: ₹${w.workValue||0} → ₹${workValue}`);
     if(Math.abs(amount-(w.totalPaid||w.amount||0))>0) changes.push(`Amount Paid: ₹${w.totalPaid||w.amount||0} → ₹${amount}`);
     await auditLog('EDIT_WORK', {
@@ -9796,6 +9908,7 @@ async function saveEditWork(){
       workValue, totalPaid:amount, amount, remainingBalance:remaining, notes,
       totalFee: rows.reduce((s,r)=>s+(r.fee||0),0),
       totalPenalty: rows.reduce((s,r)=>s+(r.penalty||0),0),
+      date: newDate,
       clientId: newClientId
     })).eq('id', editingWorkKey).then(r => { if(r.error) throw r.error; return r; });
     toast('Work updated ✅','success');
