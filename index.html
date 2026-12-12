@@ -4124,21 +4124,10 @@ function checkExpiryNotifications() {
   const today = new Date(); today.setHours(0,0,0,0);
   const in7  = new Date(today.getTime() + 7*86400000);
   const in30 = new Date(today.getTime() + 30*86400000);
-  const expiringSoon = allWorks.filter(w => {
-    if(!w.expiryDate || w.status !== 'done') return false;
-    const d = new Date(w.expiryDate); d.setHours(0,0,0,0);
-    return d >= today && d <= in7;
-  });
-  const expiringThisMonth = allWorks.filter(w => {
-    if(!w.expiryDate || w.status !== 'done') return false;
-    const d = new Date(w.expiryDate); d.setHours(0,0,0,0);
-    return d > in7 && d <= in30;
-  });
-  const expired = allWorks.filter(w => {
-    if(!w.expiryDate || w.status !== 'done') return false;
-    const d = new Date(w.expiryDate); d.setHours(0,0,0,0);
-    return d < today;
-  });
+  const _openDone = allExpiryItems().filter(i => i.w.status === 'done' && expiryOpen(i));
+  const expiringSoon = _openDone.filter(i => { const d = expDateObj(i.date); return d >= today && d <= in7; });
+  const expiringThisMonth = _openDone.filter(i => { const d = expDateObj(i.date); return d > in7 && d <= in30; });
+  const expired = _openDone.filter(i => expDateObj(i.date) < today);
 
   // Show toasts with delay between them
   let delay = 500;
@@ -4427,7 +4416,7 @@ function updateSidebarBadges() {
     (w.remainingBalance>0 || (w.workValue>0 && (w.totalPaid||w.amount||0)<w.workValue))
   ).length;
   const today2 = new Date(); const in30 = new Date(today2.getTime()+30*86400000);
-  const expiry = allWorks.filter(w=>{if(!w.expiryDate)return false;const d=new Date(w.expiryDate);return d>=today2&&d<=in30;}).length;
+  const expiry = allExpiryItems().filter(i=>{if(!expiryOpen(i))return false;const d=expDateObj(i.date);return d>=today2&&d<=in30;}).length;
   const followupPending = allFollowups.filter(f=>!f.done).length;
   const followupOverdue = allFollowups.filter(f=>!f.done&&f.dueDate&&new Date(f.dueDate)<new Date()).length;
   const pendingVerification = allWorks.filter(w=>w.status==='pending_verification').length;
@@ -5165,8 +5154,9 @@ function renderDashboard() {
   // Expiry alert banner on dashboard
   const todayD = new Date(); todayD.setHours(0,0,0,0);
   const in7D = new Date(todayD.getTime()+7*86400000);
-  const expiredWorks = allWorks.filter(w=>{if(!w.expiryDate||w.status!=='done')return false;const d=new Date(w.expiryDate);d.setHours(0,0,0,0);return d<todayD;});
-  const urgentWorks = allWorks.filter(w=>{if(!w.expiryDate||w.status!=='done')return false;const d=new Date(w.expiryDate);d.setHours(0,0,0,0);return d>=todayD&&d<=in7D;});
+  const _dashExp = allExpiryItems().filter(i=>i.w.status==='done' && expiryOpen(i));
+  const expiredWorks = _dashExp.filter(i=>expDateObj(i.date)<todayD);
+  const urgentWorks = _dashExp.filter(i=>{const d=expDateObj(i.date);return d>=todayD&&d<=in7D;});
   const expiryBanner = document.getElementById('dashExpiryBanner');
   if(expiryBanner) {
     let bannerHtml = '';
@@ -5191,12 +5181,12 @@ function renderDashboard() {
     </div>`).join('');
   // Expiry snippet
   const today=new Date(); const in30=new Date(today.getTime()+30*86400000);
-  const expList=allWorks.filter(w=>{if(!w.expiryDate)return false;const d=new Date(w.expiryDate);return d>=today&&d<=in30;}).slice(0,4);
-  document.getElementById('expirySnippet').innerHTML=expList.length===0?'<div class="nd">No papers expiring soon</div>':expList.map(w=>{
-    const d=new Date(w.expiryDate); const days=Math.ceil((d-today)/86400000);
+  const expList=allExpiryItems().filter(i=>{if(!expiryOpen(i))return false;const d=expDateObj(i.date);return d>=today&&d<=in30;}).sort((a,b)=>expDateObj(a.date)-expDateObj(b.date)).slice(0,4);
+  document.getElementById('expirySnippet').innerHTML=expList.length===0?'<div class="nd">No papers expiring soon</div>':expList.map(i=>{
+    const w=i.w; const days=expDaysLeft(i);
     return `<div onclick="viewWork('${w._key}')" style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--yl);cursor:pointer;">
       <div><div style="font-weight:700;font-size:.87rem;">${esc(w.clientName)}</div>
-      <div style="font-size:.74rem;color:var(--gray);">${esc(w.vehicle)} · ${workTypesLabel(w)}</div></div>
+      <div style="font-size:.74rem;color:var(--gray);">${esc(w.vehicle)} · ${expiryItemLabel(i.type)}</div></div>
       <span class="badge ${days<=7?'br':'by'}">${days}d left</span>
     </div>`;}).join('');
   // Udhari snippet — use udhariList (remaining balance OR unpaid)
@@ -6722,14 +6712,14 @@ async function autoCreateExpiryFollowup(workKey, workNum, ownerName, phone, work
   try {
     const exp = new Date(expiryDate);
     if(isNaN(exp.getTime())) return;
-    // Reminder 30 days before expiry
-    const reminderDate = new Date(exp.getTime() - 30*8*60*60*1000);
+    // Reminder 30 days before expiry (was 30×8 hours = only 10 days before)
+    const reminderDate = new Date(exp.getTime() - 30*24*60*60*1000);
     const now = new Date();
     if(reminderDate < now) return; // expiry too soon, no point
     await _sb.from('followups').insert({
       client_name: ownerName, phone,
       date: reminderDate.toLocaleDateString('en-IN'),
-      note: `⏰ Auto-reminder: ${wtLabel(workType)} expiry on ${exp.toLocaleDateString('en-IN')} for ${ownerName}. Renew soon!`,
+      note: `⏰ Auto-reminder: ${expiryItemLabel(workType)} expiry on ${exp.toLocaleDateString('en-IN')} for ${ownerName}. Renew soon!`,
       work_ref: `#${workNum}`, status: 'pending',
       created_by: currentUser?.name||'System',
       timestamp: reminderDate.getTime()
@@ -7931,62 +7921,65 @@ async function saveManualExpiry() {
 }
 
 // Mark expired work as done
-function markExpiryDone(key) {
+function markExpiryDone(key, itemKey) {
   const w = allWorks.find(x=>x._key===key);
   if(!w) return;
+  itemKey = itemKey || 'main';
+  const it = workExpiryItems(w).find(i=>i.key===itemKey);
+  const label = it ? expiryItemLabel(it.type) : wtLabel(w.workType);
+  const id = key+'_'+itemKey;
   const html = `
     <div style="margin-bottom:14px;">
-      <div style="font-weight:800;">Mark "${wtLabel(w.workType)}" for ${esc(dedupVeh(w.vehicles||w.vehicle))} as done?</div>
-      <div style="font-size:.82rem;color:var(--gray);margin-top:4px;">${esc(w.ownerName||w.clientName)} · ${esc(w.phone)}</div>
+      <div style="font-weight:800;">Mark "${label}" for ${esc(dedupVeh(w.vehicles||w.vehicle))} as done?</div>
+      <div style="font-size:.82rem;color:var(--gray);margin-top:4px;">${esc(w.ownerName||w.clientName)} · ${esc(w.phone)}${it?' · expired '+fmtDate(isoToDmy(it.date)||it.date):''}</div>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:14px;">
-      <button class="btn btn-success" onclick="confirmExpiryDone('${key}','byus')">✅ Done by Us</button>
-      <button class="btn btn-danger" onclick="showExpiryLostReason('${key}')">❌ Done by Someone Else</button>
+      <button class="btn btn-success" onclick="confirmExpiryDone('${key}','byus','${itemKey}')">✅ Done by Us</button>
+      <button class="btn btn-danger" onclick="showExpiryLostReason('${id}')">❌ Done by Someone Else</button>
     </div>
-    <div id="expiryLostReason_${key}" style="display:none;">
+    <div id="expiryLostReason_${id}" style="display:none;">
       <div class="field"><label>Reason (mandatory) — why did they go elsewhere?</label>
-        <textarea id="expiryLostNote_${key}" placeholder="e.g. Client went to another RTO agent, price issue, location convenience…" style="min-height:60px;"></textarea>
+        <textarea id="expiryLostNote_${id}" placeholder="e.g. Client went to another RTO agent, price issue, location convenience…" style="min-height:60px;"></textarea>
       </div>
-      <button class="btn btn-danger" onclick="confirmExpiryDone('${key}','byother')">❌ Mark as Lost Client</button>
+      <button class="btn btn-danger" onclick="confirmExpiryDone('${key}','byother','${itemKey}')">❌ Mark as Lost Client</button>
     </div>
   `;
   document.getElementById('workDetailBody').innerHTML = html;
   openModal('workDetailModal');
 }
 
-function showExpiryLostReason(key) {
-  document.getElementById('expiryLostReason_' + key).style.display = 'block';
+function showExpiryLostReason(id) {
+  const el = document.getElementById('expiryLostReason_' + id); if(el) el.style.display = 'block';
 }
 
-async function confirmExpiryDone(key, who) {
+async function confirmExpiryDone(key, who, itemKey) {
   const w = allWorks.find(x=>x._key===key);
   if(!w) return;
+  itemKey = itemKey || 'main';
   const now = new Date();
-
+  let reason = '';
   if(who === 'byother') {
-    const noteEl = document.getElementById('expiryLostNote_' + key);
-    const reason = noteEl ? noteEl.value.trim() : '';
+    const noteEl = document.getElementById('expiryLostNote_' + key + '_' + itemKey) || document.getElementById('expiryLostNote_' + key);
+    reason = noteEl ? noteEl.value.trim() : '';
     if(!reason) { toast('Please enter a reason — why did they choose someone else?', 'error'); return; }
-    try {
-      await _sb.from('works').update({
-        expiry_resolved: 'lost',
-        expiry_resolved_by: currentUser.name,
-        expiry_resolved_at: now.getTime(),
-        expiry_lost_reason: reason,
-        close_notes: (w.closeNotes||'') + ' | LOST CLIENT: ' + reason
-      }).eq('id', key);
-      toast('Marked as lost client. Reason saved.', 'warn');
-    } catch(e) { toast('Error: ' + e.message, 'error'); }
-  } else {
-    try {
-      await _sb.from('works').update({
-        expiry_resolved: 'done_by_us',
-        expiry_resolved_by: currentUser.name,
-        expiry_resolved_at: now.getTime()
-      }).eq('id', key);
-      toast('✅ Marked as renewed by us!', 'success');
-    } catch(e) { toast('Error: ' + e.message, 'error'); }
   }
+  const status = who === 'byother' ? 'lost' : 'done_by_us';
+  try {
+    if(itemKey === 'main') {
+      // single booking-time expiry → saved on the work, as before
+      const upd = { expiry_resolved: status, expiry_resolved_by: currentUser.name, expiry_resolved_at: now.getTime() };
+      if(status==='lost') { upd.expiry_lost_reason = reason; upd.close_notes = (w.closeNotes||'') + ' | LOST CLIENT: ' + reason; }
+      const {error} = await _sb.from('works').update(upd).eq('id', key); if(error) throw error;
+    } else {
+      // one document of the work (PUC, Road Tax, …) → saved per document
+      let ex = {}; try { ex = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+      ex.expiryResolved = {...(ex.expiryResolved||{}), [itemKey]: {status, by: currentUser.name, at: now.getTime(), reason}};
+      const upd = { completion_extras: JSON.stringify(ex) };
+      if(status==='lost') upd.close_notes = (w.closeNotes||'') + ' | LOST CLIENT: ' + reason;
+      const {error} = await _sb.from('works').update(upd).eq('id', key); if(error) throw error;
+    }
+    toast(status==='lost' ? 'Marked as lost client. Reason saved.' : '✅ Marked as renewed by us!', status==='lost' ? 'warn' : 'success');
+  } catch(e) { toast('Error: ' + e.message, 'error'); return; }
   closeModal('workDetailModal');
   await loadAllData();
   renderExpiry();
@@ -7996,64 +7989,47 @@ function renderExpiry(){
   const today=new Date(); today.setHours(0,0,0,0);
   const in7=new Date(today.getTime()+7*86400000);
   const in30=new Date(today.getTime()+30*86400000);
-  let allExpiry = allWorks.filter(w=>w.expiryDate);
+  const items = allExpiryItems();
   let list;
-
-  // Lost clients filter
   if(expiryFilter==='lost') {
-    list = allExpiry.filter(w => w.expiryResolved === 'lost');
-    list.sort((a,b) => (b.expiryResolvedAt||0) - (a.expiryResolvedAt||0));
-  } else if(expiryFilter==='all') {
-    list = allExpiry.filter(w=>new Date(w.expiryDate)>=today && w.expiryResolved!=='done_by_us' && w.expiryResolved!=='lost');
-  } else if(expiryFilter==='month') {
-    list = allExpiry.filter(w=>{const d=new Date(w.expiryDate);return d>=today&&d<=in30 && w.expiryResolved!=='done_by_us' && w.expiryResolved!=='lost';});
-  } else if(expiryFilter==='week') {
-    list = allExpiry.filter(w=>{const d=new Date(w.expiryDate);return d>=today&&d<=in7 && w.expiryResolved!=='done_by_us' && w.expiryResolved!=='lost';});
-  } else if(expiryFilter==='expired') {
-    list = allExpiry.filter(w=>new Date(w.expiryDate)<today && w.expiryResolved!=='done_by_us' && w.expiryResolved!=='lost');
+    list = items.filter(i => i.res && i.res.status==='lost').sort((a,b)=>(b.res.at||0)-(a.res.at||0));
   } else {
-    list = allExpiry.filter(w=>new Date(w.expiryDate)>=today && w.expiryResolved!=='done_by_us' && w.expiryResolved!=='lost');
-  }
-
-  if(expiryFilter !== 'lost') {
-    list.sort((a,b)=>new Date(a.expiryDate)-new Date(b.expiryDate));
+    const open = items.filter(expiryOpen);
+    if(expiryFilter==='month') list = open.filter(i=>{const d=expDateObj(i.date);return d>=today&&d<=in30;});
+    else if(expiryFilter==='week') list = open.filter(i=>{const d=expDateObj(i.date);return d>=today&&d<=in7;});
+    else if(expiryFilter==='expired') list = open.filter(i=>expDateObj(i.date)<today);
+    else list = open.filter(i=>expDateObj(i.date)>=today);
+    list.sort((a,b)=>expDateObj(a.date)-expDateObj(b.date));
     // Renewal to-do list: soonest expiry first by default; other orders in the Sort menu
-    list = sortCardList('expiryList', list, {due: w=>w.expiryDate, date: workDateKey, name: w=>w.ownerName||w.clientName, num: w=>w.workNum},
+    list = sortCardList('expiryList', list, {due: i=>i.date, date: i=>workDateKey(i.w), name: i=>i.w.ownerName||i.w.clientName, num: i=>i.w.workNum},
       ['dueSoon','dueLate','newest','oldest','nameAsc','nameDesc','numDesc','numAsc']);
   }
-
   const el=document.getElementById('expiryList');
 
-  // Lost clients view
   if(expiryFilter === 'lost') {
-    if(!list.length) {
-      el.innerHTML = '<div class="nd" style="padding:30px;">✅ No lost clients recorded</div>';
-      return;
-    }
+    if(!list.length) { el.innerHTML = '<div class="nd" style="padding:30px;">✅ No lost clients recorded</div>'; return; }
     el.innerHTML = '<div style="font-size:.82rem;color:var(--r);font-weight:700;margin-bottom:12px;">Clients who chose someone else for their renewal/work:</div>' +
-      list.map(w => `
+      list.map(i => { const w = i.w; return `
         <div style="background:var(--rl);border:1.5px solid #fca5a5;border-radius:12px;padding:14px;margin-bottom:10px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
             <div>
               <div style="font-weight:800;font-size:.92rem;">${esc(w.ownerName||w.clientName)} — <span style="font-family:var(--font-num);">${esc(dedupVeh(w.vehicles||w.vehicle))}</span></div>
-              <div style="font-size:.78rem;color:var(--gray);margin-top:3px;">📞 ${esc(w.phone)} · ${wtLabel(w.workType)} · Expired: ${fmtDate(w.expiryDate)}</div>
+              <div style="font-size:.78rem;color:var(--gray);margin-top:3px;">📞 ${esc(w.phone)} · ${expiryItemLabel(i.type)} · Expiry: ${fmtDate(isoToDmy(i.date)||i.date)}</div>
             </div>
             <button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="window.open('https://wa.me/91${esc(w.phone)}','_blank')">📱 Contact</button>
           </div>
           <div style="background:rgba(255,255,255,.6);border-radius:8px;padding:10px 12px;font-size:.84rem;">
-            <strong style="color:var(--r);">Reason:</strong> ${esc(w.expiryLostReason||w.closeNotes||'No reason recorded')}
+            <strong style="color:var(--r);">Reason:</strong> ${esc(i.res.reason||w.closeNotes||'No reason recorded')}
           </div>
-          <div style="font-size:.72rem;color:var(--gray);margin-top:6px;">Marked by ${esc(w.expiryResolvedBy||'—')} on ${w.expiryResolvedAt?new Date(w.expiryResolvedAt).toLocaleDateString('en-IN'):''}</div>
-        </div>
-      `).join('');
+          <div style="font-size:.72rem;color:var(--gray);margin-top:6px;">Marked by ${esc(i.res.by||'—')} on ${i.res.at?new Date(i.res.at).toLocaleDateString('en-IN'):''}</div>
+        </div>`; }).join('');
     return;
   }
 
-  if(!list.length){el.innerHTML=`<div class="nd" style="padding:30px;">\u2705 No papers ${expiryFilter==='expired'?'expired':'expiring'} for this filter</div>`;return;}
-  renderLimited(el, list, w=>{
-    const d=new Date(w.expiryDate);
-    const diffMs = d-today;
-    const days=Math.ceil(diffMs/86400000);
+  if(!list.length){el.innerHTML=`<div class="nd" style="padding:30px;">✅ No papers ${expiryFilter==='expired'?'expired':'expiring'} for this filter</div>`;return;}
+  renderLimited(el, list, i=>{
+    const w = i.w;
+    const days = expDaysLeft(i);
     const isExpired = days<0;
     const urgentClass = isExpired?'expiry-alert':days<=7?'expiry-alert':'expiry-alert warn';
     const chassisInfo = w.chassisLast5 ? `<span style="font-size:.72rem;color:#92400e;background:#fef3c7;padding:1px 6px;border-radius:5px;font-family:var(--font-num);">C:${esc(w.chassisLast5)}</span>` : '';
@@ -8062,16 +8038,16 @@ function renderExpiry(){
       <div onclick="viewWork('${w._key}')" style="flex:1;">
         <div style="font-weight:800;font-size:.92rem;">${esc(w.ownerName||w.clientName)} — <span style="font-family:var(--font-num);">${esc(dedupVeh(w.vehicles||w.vehicle))}</span></div>
         <div style="font-size:.78rem;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
-          ${wtLabel(w.workType)} \u00B7 ${esc(w.phone)}
+          <strong>${expiryItemLabel(i.type)}</strong> · ${esc(w.phone)} · Work #${esc(w.workNum)}
           ${chassisInfo}${engineInfo}
         </div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
-        <div style="font-weight:800;font-size:.9rem;">Expires: ${fmtDate(w.expiryDate)}</div>
+        <div style="font-weight:800;font-size:.9rem;">Expires: ${fmtDate(isoToDmy(i.date)||i.date)}</div>
         <span class="badge ${isExpired?'br':days<=7?'br':'by'}">${isExpired?'Expired '+Math.abs(days)+'d ago':days+'d left'}</span>
         <div style="display:flex;gap:4px;margin-top:2px;">
-          ${w.phone?`<button onclick="event.stopPropagation();waExpiryReminder('${w._key}')" style="background:#25d366;color:#fff;border:none;border-radius:8px;padding:3px 10px;font-size:.72rem;font-weight:700;cursor:pointer;">\uD83D\uDCF1 WA</button>`:''}
-          ${isExpired?`<button onclick="event.stopPropagation();markExpiryDone('${w._key}')" style="background:var(--p);color:#fff;border:none;border-radius:8px;padding:3px 10px;font-size:.72rem;font-weight:700;cursor:pointer;">\u2714 Mark Done</button>`:''}
+          ${w.phone?`<button onclick="event.stopPropagation();waExpiryReminder('${w._key}','${i.key}')" style="background:#25d366;color:#fff;border:none;border-radius:8px;padding:3px 10px;font-size:.72rem;font-weight:700;cursor:pointer;">📱 WA</button>`:''}
+          ${isExpired?`<button onclick="event.stopPropagation();markExpiryDone('${w._key}','${i.key}')" style="background:var(--p);color:#fff;border:none;border-radius:8px;padding:3px 10px;font-size:.72rem;font-weight:700;cursor:pointer;">✓ Mark Done</button>`:''}
         </div>
       </div>
     </div>`;
@@ -8080,16 +8056,15 @@ function renderExpiry(){
 
 function exportExpiryExcel() {
   const today=new Date(); today.setHours(0,0,0,0);
+  const open = allExpiryItems().filter(expiryOpen);
   let list;
-  if(expiryFilter==='all') list=allWorks.filter(w=>w.expiryDate&&new Date(w.expiryDate)>=today);
-  else if(expiryFilter==='month'){const in30=new Date(today.getTime()+30*86400000);list=allWorks.filter(w=>w.expiryDate&&new Date(w.expiryDate)>=today&&new Date(w.expiryDate)<=in30);}
-  else if(expiryFilter==='week'){const in7=new Date(today.getTime()+7*86400000);list=allWorks.filter(w=>w.expiryDate&&new Date(w.expiryDate)>=today&&new Date(w.expiryDate)<=in7);}
-  else if(expiryFilter==='expired') list=allWorks.filter(w=>w.expiryDate&&new Date(w.expiryDate)<today);
-  else list=allWorks.filter(w=>w.expiryDate&&new Date(w.expiryDate)>=today);
-  list.sort((a,b)=>new Date(a.expiryDate)-new Date(b.expiryDate));
-  const data = list.map(w=>{
-    const d=new Date(w.expiryDate); const diffMs=d-today; const days=Math.ceil(diffMs/86400000);
-    return {'Owner Name':w.ownerName||w.clientName,'Phone':w.phone,'Vehicle':w.vehicles||w.vehicle,'Work Type':wtLabel(w.workType),'Expiry Date':fmtDateExcel(w.expiryDate),'Days Left':days,'Client ID':w.clientId||''};
+  if(expiryFilter==='month'){const in30=new Date(today.getTime()+30*86400000);list=open.filter(i=>expDateObj(i.date)>=today&&expDateObj(i.date)<=in30);}
+  else if(expiryFilter==='week'){const in7=new Date(today.getTime()+7*86400000);list=open.filter(i=>expDateObj(i.date)>=today&&expDateObj(i.date)<=in7);}
+  else if(expiryFilter==='expired') list=open.filter(i=>expDateObj(i.date)<today);
+  else list=open.filter(i=>expDateObj(i.date)>=today);
+  list.sort((a,b)=>expDateObj(a.date)-expDateObj(b.date));
+  const data = list.map(i=>{ const w=i.w;
+    return {'Owner Name':w.ownerName||w.clientName,'Phone':w.phone,'Vehicle':w.vehicles||w.vehicle,'Document':expiryItemLabel(i.type).replace(/^\S+\s/,''),'Expiry Date':isoToDmy(i.date)||i.date,'Days Left':expDaysLeft(i),'Client ID':w.clientId||'','Work #':w.workNum};
   });
   const ws=XLSX.utils.json_to_sheet(data);
   const wb=XLSX.utils.book_new();
@@ -8097,42 +8072,30 @@ function exportExpiryExcel() {
   XLSX.writeFile(wb,`Expiry_${expiryFilter}_${new Date().toLocaleDateString('en-IN').replace(/\//g,'-')}.xlsx`);
 }
 
-// ============================================================
-// EXPIRY REMINDER WHATSAPP
-// ============================================================
-function waExpiryReminder(key) {
+function waExpiryReminder(key, itemKey) {
   const w = allWorks.find(x=>x._key===key);
   if(!w||!w.phone) return;
-  const d = new Date(w.expiryDate);
-  const days = Math.ceil((d-new Date())/86400000);
+  const items = workExpiryItems(w);
+  const it = items.find(i=>i.key===itemKey) || items.filter(expiryOpen).sort((a,b)=>expDateObj(a.date)-expDateObj(b.date))[0] || items[0];
+  if(!it) return;
+  const label = expiryItemLabel(it.type).replace(/^\S+\s/, '');
+  const days = expDaysLeft(it);
+  const when = fmtDate(isoToDmy(it.date)||it.date);
   const msg = days<0
-    ? `Hello ${w.ownerName||w.clientName}! 🙏\n\n⚠️ Your *${wtLabel(w.workType)}* for vehicle *${w.vehicles||w.vehicle}* has *EXPIRED* on ${fmtDate(w.expiryDate)}.\n\nPlease visit Nandan Legal Services urgently for renewal!\n\n📋 Client ID: ${w.clientId||'—'}\n📞 94505 56304`
-    : `Hello ${w.ownerName||w.clientName}! 🙏\n\n⏰ Your *${wtLabel(w.workType)}* for vehicle *${w.vehicles||w.vehicle}* is expiring on *${fmtDate(w.expiryDate)}* (${days} day${days===1?'':'s'} left).\n\nPlease visit Nandan Legal Services for timely renewal!\n\n📋 Client ID: ${w.clientId||'—'}\n📞 94505 56304`;
+    ? `Hello ${w.ownerName||w.clientName}! 🙏\n\n⚠️ Your *${label}* for vehicle *${w.vehicles||w.vehicle}* has *EXPIRED* on ${when}.\n\nPlease visit Nandan Legal Services urgently for renewal!\n\n📋 Client ID: ${w.clientId||'—'}\n📞 94505 56304`
+    : `Hello ${w.ownerName||w.clientName}! 🙏\n\n⏰ Your *${label}* for vehicle *${w.vehicles||w.vehicle}* is expiring on *${when}* (${days} day${days===1?'':'s'} left).\n\nPlease visit Nandan Legal Services for timely renewal!\n\n📋 Client ID: ${w.clientId||'—'}\n📞 94505 56304`;
   window.open('https://wa.me/91'+w.phone+'?text='+encodeURIComponent(msg),'_blank');
 }
 
 function bulkWAExpiryReminder() {
   const today=new Date(); today.setHours(0,0,0,0);
   const in7=new Date(today.getTime()+7*86400000);
-  const urgent = allWorks.filter(w=>w.expiryDate&&w.phone&&new Date(w.expiryDate)>=today&&new Date(w.expiryDate)<=in7);
-  if(!urgent.length){toast('No works expiring this week with phone numbers','warn');return;}
-  if(!confirm(`Send WhatsApp reminder to ${urgent.length} client(s) expiring this week?`)) return;
-  urgent.forEach((w,i)=>{
-    setTimeout(()=>waExpiryReminder(w._key), i*800); // stagger to avoid popup blockers
-  });
+  const urgent = allExpiryItems().filter(i=>expiryOpen(i)&&i.w.phone&&expDateObj(i.date)>=today&&expDateObj(i.date)<=in7);
+  if(!urgent.length){toast('No documents expiring this week with phone numbers','warn');return;}
+  if(!confirm(`Send WhatsApp reminder for ${urgent.length} document(s) expiring this week?`)) return;
+  urgent.forEach((i,n)=>{ setTimeout(()=>waExpiryReminder(i.w._key, i.key), n*800); });
   toast(`📱 Opening ${urgent.length} WhatsApp chats…`,'success');
 }
-// ============================================================
-// CLIENT HISTORY — RUNNING LEDGER (Dr/Cr/Balance)  [v2]
-// Drop-in replacement for searchClientHistory().
-// Debits  = each work's workValue (fee+penalty) on work.date
-// Credits = ledger 'credit' rows belonging to this client (with bank source)
-// Running balance accumulates chronologically -> true outstanding.
-// ============================================================
-let _chData = null;          // { meta, entries, summary, vehicles, pendingCount }
-let _chVehFilter = '__all';
-let _duesLedger = null;      // ledger data for the Dues-by-Client detail modal
-let _duesVehFilter = '__all';
 
 function chParseDate(d){
   if(!d) return NaN;
@@ -8683,7 +8646,7 @@ function viewWork(key){
     <!-- Meta -->
     <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:.75rem;color:var(--text3);">
       <span>📅 ${fmtDate(w.date)}</span>
-      ${w.expiryDate?`<span style="color:var(--r);font-weight:700;">⏰ Expires: ${esc(w.expiryDate)}</span>`:''}
+
       ${w.notes?`<span>📝 ${esc(w.notes)}</span>`:''}
     </div>
     ${w.receiptPhoto?`<div style="margin-top:12px;"><img src="${w.receiptPhoto}" style="max-width:100%;max-height:200px;border-radius:var(--rads);border:2px solid var(--grayb);cursor:pointer;" onclick="openImgInTab('${w.receiptPhoto}')"/></div>`:''}
@@ -8702,6 +8665,7 @@ function viewWork(key){
           }).join('') + '</div>';
       } catch(e) { return ''; }
     })()}
+    ${expirySummaryHtml(w)}
     ${purchaseSummaryHtml(w)}
   `;
   openModal('workDetailModal');
@@ -8780,8 +8744,10 @@ async function persistWorkExpiry(w, saved, read) {
   if(error) throw error;
   // Completed work getting its first expiry → create the renewal reminder now
   // (open/partial works get it when they are closed)
-  if(isDone && newExpiry && !w.expiryDate) {
-    autoCreateExpiryFollowup(w._key, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, newExpiry);
+  if(isDone) {
+    const newKeys = EXPIRY_ITEMS.map(([k])=>k).filter(k => merged[k] && !saved[k]);
+    if(newKeys.length) createExpiryFollowups(w, merged, newKeys);
+    else if(newExpiry && !w.expiryDate) autoCreateExpiryFollowup(w._key, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, newExpiry);
   }
 }
 
@@ -9732,6 +9698,79 @@ async function saveMdUpdate(){
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 
+// ============================================================
+// MULTIPLE EXPIRIES PER WORK — each document tracked on its own
+// (a work can have e.g. PUC 30/11 and Road Tax 27/02; before, only one date
+//  was kept and it was labelled with the work type, which could be wrong)
+// ============================================================
+const EXPIRY_ITEMS = [
+  ['insExpiry','Insurance'], ['fitnessExpiry','Fitness'], ['permitExpiry','Permit'],
+  ['permitExpiryNational','PermitNational'], ['permitExpiryAuth','PermitAuth'],
+  ['dlExpiry','DrivingLicense'], ['pucExpiry','PUC'], ['roadTaxExpiry','RoadTax'], ['vltdExpiry','VLTD']
+];
+function expiryItemLabel(type){
+  if(type==='PermitNational') return '🗺️ All-India Permit';
+  if(type==='PermitAuth') return '🗺️ Permit Authorisation';
+  return wtLabel(type);
+}
+function expDateObj(v){
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v||'');
+  if(m) return new Date(+m[1], +m[2]-1, +m[3]);
+  const k = dateKeyOf(v); if(k) return new Date(Math.floor(k/10000), Math.floor(k/100)%100-1, k%100);
+  const d = new Date(v); d.setHours(0,0,0,0); return d;
+}
+const _expItemsCache = new WeakMap();
+function workExpiryItems(w){
+  const sig = (w.completionExtras||'')+'|'+(w.expiryDate||'')+'|'+(w.expiryNational||'')+'|'+(w.expiryResolved||'');
+  const c = _expItemsCache.get(w); if(c && c.sig===sig) return c.items;
+  let ex = {}; try { ex = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+  const res = (ex.expiryResolved && typeof ex.expiryResolved==='object') ? ex.expiryResolved : {};
+  const items = [];
+  EXPIRY_ITEMS.forEach(([k,type])=>{ const v = ex[k]; if(v && /^\d{4}-\d{2}-\d{2}$/.test(v)) items.push({w, key:k, type, date:v, res: res[k]||null}); });
+  // booking-time / manual-entry expiry not covered above
+  if(w.expiryDate && !items.some(i=>i.date===w.expiryDate)) items.push({w, key:'main', type:w.workType, date:w.expiryDate, res:null});
+  if(w.expiryNational && !items.some(i=>i.date===w.expiryNational)) items.push({w, key:'national', type:'PermitNational', date:w.expiryNational, res: res.national||null});
+  // older "Mark Done" was saved on the whole work → applies to the date it was made for
+  if(w.expiryResolved) {
+    const old = {status: w.expiryResolved, by: w.expiryResolvedBy, at: w.expiryResolvedAt, reason: w.expiryLostReason};
+    items.forEach(i=>{ if(!i.res && (i.key==='main' || i.date===w.expiryDate || items.length===1)) i.res = old; });
+  }
+  _expItemsCache.set(w, {sig, items});
+  return items;
+}
+function expiryOpen(i){ return !i.res || (i.res.status!=='done_by_us' && i.res.status!=='lost'); }
+function allExpiryItems(){ const out=[]; (allWorks||[]).forEach(w=>{ workExpiryItems(w).forEach(i=>out.push(i)); }); return out; }
+function expDaysLeft(i){ const t=new Date(); t.setHours(0,0,0,0); return Math.round((expDateObj(i.date)-t)/86400000); }
+
+// Expiry card in Work Details
+function expirySummaryHtml(w){
+  const items = workExpiryItems(w); if(!items.length) return '';
+  const rows = items.slice().sort((a,b)=>expDateObj(a.date)-expDateObj(b.date)).map(i=>{
+    const days = expDaysLeft(i);
+    let badge;
+    if(i.res && i.res.status==='done_by_us') badge = '<span class="badge bg">✅ Renewed by us</span>';
+    else if(i.res && i.res.status==='lost') badge = '<span class="badge br">❌ Lost client</span>';
+    else badge = days<0 ? `<span class="badge br">Expired ${Math.abs(days)}d ago</span>` : `<span class="badge ${days<=30?'by':'bg'}">${days}d left</span>`;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;background:var(--bg2);border-radius:8px;margin-bottom:5px;border:1px solid var(--grayb);font-size:.84rem;">
+      <div><strong>${expiryItemLabel(i.type)}</strong><br><span style="color:var(--text2);">Valid up to <strong>${fmtDate(isoToDmy(i.date)||i.date)}</strong></span></div>
+      <div style="text-align:right;">${badge}</div></div>`;
+  }).join('');
+  return `<div style="margin-top:16px;background:var(--surface);border:1.5px solid #e2e8f0;border-radius:12px;padding:14px 16px;">
+    <div style="font-size:.66rem;font-weight:700;color:#be123c;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">⏰ Expiry details</div>${rows}</div>`;
+}
+
+// One renewal reminder per document (skips ones that already exist)
+function createExpiryFollowups(w, extras, onlyKeys){
+  EXPIRY_ITEMS.forEach(([k,type])=>{
+    const v = extras && extras[k];
+    if(!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    if(onlyKeys && !onlyKeys.includes(k)) return;
+    const already = (allFollowups||[]).some(f => (f.workRef===('#'+w.workNum) || f.workRef===String(w.workNum)) && String(f.note||'').includes(expiryItemLabel(type).replace(/^\S+\s/,'')) && String(f.note||'').includes(expDateObj(v).toLocaleDateString('en-IN')));
+    if(already) return;
+    autoCreateExpiryFollowup(w._key, w.workNum, w.ownerName||w.clientName, w.phone, type, v);
+  });
+}
+
 // ── Edit Work VW row helpers ──
 const EW_WORK_TYPES = [
   {val:'NewRegistration',label:'🆕 New Registration'},{val:'TempRegistration',label:'📋 Temp Registration'},
@@ -10225,7 +10264,11 @@ async function completeWork() {
     updateSidebarBadges();
     toast(isFullyDone ? '🔒 Work closed!' : '⏳ Selected items closed — work still has pending items', 'success');
     // Auto-create expiry follow-up if expiry was set during completion
-    if(expiry && isFullyDone) autoCreateExpiryFollowup(closeWorkKey, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, expiry);
+    if(isFullyDone) {
+      const _hasPerDoc = EXPIRY_ITEMS.some(([k])=>compExtras[k]);
+      if(_hasPerDoc) createExpiryFollowups(w, compExtras);          // one reminder per document (PUC, Road Tax, …)
+      else if(expiry) autoCreateExpiryFollowup(closeWorkKey, w.workNum, w.ownerName||w.clientName, w.phone, w.workType, expiry);
+    }
     closeModal('closeWorkModal');
 
     // WhatsApp prompt
@@ -13587,8 +13630,8 @@ async function clientTrack(){
   const greetEmoji = hr < 12 ? '🌅' : hr < 17 ? '☀️' : '🌙';
 
   // Expiring documents
-  const expiring = works.filter(w=>w.expiryDate&&new Date(w.expiryDate)>=today)
-    .sort((a,b)=>new Date(a.expiryDate)-new Date(b.expiryDate));
+  const expiring = works.flatMap(w=>workExpiryItems(w)).filter(i=>expiryOpen(i)&&expDateObj(i.date)>=today)
+    .sort((a,b)=>expDateObj(a.date)-expDateObj(b.date));
 
   // Build portal HTML — fully inline styles for reliability
   let html = '';
@@ -13631,10 +13674,10 @@ async function clientTrack(){
   if(expiring.length) {
     html += `<div style="background:linear-gradient(135deg,#fff7ed,#fef3c7);border:1.5px solid #fde68a;border-radius:14px;padding:16px 18px;margin-bottom:20px;">
       <div style="font-weight:800;font-size:.82rem;color:#92400e;margin-bottom:10px;">⚠️ Documents Expiring Soon</div>`;
-    expiring.slice(0,4).forEach(w => {
-      const days = Math.ceil((new Date(w.expiryDate) - today) / 86400000);
+    expiring.slice(0,4).forEach(i => {
+      const w = i.w; const days = expDaysLeft(i);
       html += `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid rgba(234,179,8,.25);font-size:.83rem;">
-        <span style="color:#713f12;font-weight:600;">${wtLabel(w.workType)} — ${esc(dedupVeh(w.vehicles||w.vehicle))}</span>
+        <span style="color:#713f12;font-weight:600;">${expiryItemLabel(i.type)} — ${esc(dedupVeh(w.vehicles||w.vehicle))}</span>
         <span style="font-weight:800;color:${days<=30?'#dc2626':'#d97706'};">${days<=0?'Expired':days+'d left'}</span>
       </div>`;
     });
@@ -13666,7 +13709,10 @@ async function clientTrack(){
         <span style="background:#f1f5f9;color:#475569;padding:4px 10px;border-radius:6px;font-size:.71rem;font-weight:600;">Work #${w.workNum}</span>
         <span style="background:#f1f5f9;color:#475569;padding:4px 10px;border-radius:6px;font-size:.71rem;">${esc(w.date)}</span>
         <span style="background:${isPaid?'#dcfce7':'#fef9c3'};color:${isPaid?'#166534':'#92400e'};padding:4px 10px;border-radius:6px;font-size:.71rem;font-weight:600;">${isPaid?'✅ Paid':'⏳ Payment Pending'}</span>
-        ${isDone&&w.expiryDate?`<span style="background:#fff7ed;color:#c2410c;padding:4px 10px;border-radius:6px;font-size:.71rem;font-weight:600;">📅 Expires: ${fmtDate(w.expiryDate)}</span>`:''}
+        ${(()=>{ if(!isDone) return ''; const _t=new Date(); _t.setHours(0,0,0,0);
+          const _its = workExpiryItems(w).filter(expiryOpen).sort((a,b)=>expDateObj(a.date)-expDateObj(b.date));
+          const _n = _its.find(i=>expDateObj(i.date)>=_t) || _its[_its.length-1];
+          return _n ? `<span style="background:#fff7ed;color:#c2410c;padding:4px 10px;border-radius:6px;font-size:.71rem;font-weight:600;">📅 ${expiryItemLabel(_n.type).replace(/^\S+\s/,'')} expires: ${fmtDate(isoToDmy(_n.date)||_n.date)}</span>` : ''; })()}
       </div>
       ${isDone?`<button onclick="clientDownloadDoc('${w._key}',${w.workNum})" style="width:100%;background:linear-gradient(135deg,#1d4ed8,#4f46e5);color:#fff;padding:11px 16px;border-radius:10px;font-size:.84rem;font-weight:700;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 14px rgba(79,70,229,.3);">⬇️ Download Your Document (PDF)</button>`:''}
     </div>`;
