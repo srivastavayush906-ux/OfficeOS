@@ -1530,6 +1530,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
       <!-- Expenses -->
       <div class="ns">Expenses</div>
       <a onclick="showPage('officeSpend')" id="nav-officeSpend"><span class="ico">▩</span> RTO Spend</a>
+      <a onclick="showPage('vendors')" id="nav-vendors" class="manager-only-nav"><span class="ico">⌂</span> Vendors</a>
       <a onclick="showPage('officeExpenditure')" id="nav-officeExpenditure" class="owner-only-nav"><span class="ico">▦</span> Office Expenses</a>
       <a onclick="showPage('reconcile')" id="nav-reconcile" class="owner-only-nav"><span class="ico">⇄</span> Reconciliation</a>
       <a onclick="showPage('dailySummary')" id="nav-dailySummary" class="owner-only-nav"><span class="ico">▦</span> Daily Summary</a>
@@ -1798,7 +1799,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
                 <div class="wtopt" data-val="Insurance" onclick="wtSelectOption(this)">🛡️ Insurance</div>
                 <div class="wtopt" data-val="RoadTax" onclick="wtSelectOption(this)">🛣️ Road Tax</div>
                 <div class="wtopt" data-val="PUC" onclick="wtSelectOption(this)">🌿 PUC</div>
-                <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div>
+                <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div>
                 <div class="wtopt" data-val="DrivingLicense" onclick="wtSelectOption(this)">🪪 Driving License</div>
                 <div class="wtopt" data-val="Others" onclick="wtSelectOption(this)">📦 Others</div>
           <div class="wtopt" data-val="DCRB" onclick="wtSelectOption(this)">📃 DCRB</div>
@@ -1917,7 +1918,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
         </div>
         <input type="hidden" id="allWorkTabFilter" value="open"/>
         <div class="sbar">
-          <input type="text" id="searchInput" placeholder="🔍 Search name, vehicle, chassis, engine, #, Client ID, phone…" oninput="filterWorks()"/>
+          <input type="text" id="searchInput" placeholder="🔍 Search name, vehicle, chassis, #, Client ID, phone, Others work, vendor, policy no…" oninput="filterWorks()"/>
           <div style="position:relative;min-width:180px;">
             <input type="text" id="filterTypeSearch" placeholder="🔍 All Types" oninput="filterTypeSearchInput()" onfocus="filterTypeShowDd()" onblur="setTimeout(()=>filterTypeHideDd(),200)" autocomplete="off" style="padding:9px 12px;border:1.5px solid var(--grayb);border-radius:var(--rads);font-size:.85rem;width:100%;background:var(--surface);"/>
             <input type="hidden" id="filterType" value=""/>
@@ -2134,6 +2135,28 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
 
       <!-- Client Dues List -->
       <div id="duesClientList"></div>
+      <!-- Manual entries (old dues & client excess) with balance updates -->
+      <div id="manualEntriesSection"></div>
+    </div>
+
+    <!-- Manual entry balance update -->
+    <div class="mo" id="mdUpdateModal">
+      <div class="md" style="max-width:440px;">
+        <div class="md-title" id="mdu_title">Update balance</div>
+        <button class="md-close" onclick="closeModal('mdUpdateModal')">✕</button>
+        <div id="mdu_info" style="font-size:.85rem;margin-bottom:14px;line-height:1.6;"></div>
+        <div class="field"><label id="mdu_amount_label">Amount (₹) *</label><input type="number" id="mdu_amount" min="0" placeholder="₹"/></div>
+        <div class="field"><label id="mdu_purpose_label">Spent on *</label><input type="text" id="mdu_purpose"/></div>
+        <div class="field"><label>Date *</label><input type="date" id="mdu_date"/></div>
+        <div class="field"><label>Mode *</label><select id="mdu_mode" onchange="mduModeChange()"></select></div>
+        <div class="field" id="mdu_bank_wrap" style="display:none;"><label>Bank *</label>
+          <select id="mdu_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div>
+        <div style="font-size:.74rem;color:var(--gray);margin-bottom:8px;">This is also recorded in Cash in Hand / Bank Ledger, and kept in the entry's history.</div>
+        <div class="md-foot">
+          <button class="btn btn-gray" onclick="closeModal('mdUpdateModal')">Cancel</button>
+          <button class="btn btn-primary" id="mdu_save" onclick="saveMdUpdate()">💾 Save & update balance</button>
+        </div>
+      </div>
     </div>
 
     <!-- Manual Due Entry Modal -->
@@ -2168,6 +2191,10 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
         <div class="field">
           <label id="md_amount_label">Amount Due (₹) *</label>
           <input type="number" id="md_amount" placeholder="e.g. 2500" min="0"/>
+        </div>
+        <div class="field">
+          <label>Date *</label>
+          <input type="date" id="md_date"/>
         </div>
         <div class="field">
           <label>Note (optional)</label>
@@ -2206,6 +2233,31 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
     </div>
 
     <!-- OFFICE INSIDE SPEND -->
+    <div class="page" id="page-vendors">
+      <div class="card">
+        <div class="card-title">🏪 Vendors — VLTD · PUC · HSRP · Insurance</div>
+        <p style="font-size:.85rem;color:var(--gray);margin:0 0 14px;">Who each item was bought from, at what price and when. Purchase details are added from a work → 📝 Add Details.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <input type="text" id="vendSearch" placeholder="🔍 Search vendor, vehicle, client, work #, policy no…" oninput="_vendorFocus='';renderVendors()" style="flex:2;min-width:220px;padding:9px 12px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.87rem;"/>
+          <select id="vendCat" onchange="renderVendors()" style="flex:1;min-width:140px;padding:9px 12px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.87rem;">
+            <option value="">All types</option><option value="VLTD">📡 VLTD</option><option value="PUC">🌿 PUC</option><option value="HSRP">🔖 HSRP</option><option value="Insurance">🛡️ Insurance</option>
+          </select>
+          <input type="date" id="vendFrom" onchange="renderVendors()" title="Purchased from" style="padding:9px 10px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.85rem;"/>
+          <input type="date" id="vendTo" onchange="renderVendors()" title="Purchased up to" style="padding:9px 10px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.85rem;"/>
+          <button class="btn btn-outline btn-sm" onclick="exportVendorsCSV()" data-restrict="print-export">📥 Export</button>
+        </div>
+        <div class="stats-row" id="vendStats" style="margin-bottom:14px;"></div>
+        <div style="font-weight:800;font-size:.9rem;margin-bottom:8px;">📊 By vendor <span style="font-weight:400;font-size:.75rem;color:var(--gray);">— click a vendor to see every purchase</span></div>
+        <div id="vendSummary" style="margin-bottom:18px;"></div>
+        <div id="vendDetailCard" style="font-weight:800;font-size:.9rem;margin-bottom:8px;"><span id="vendDetailTitle"></span></div>
+        <div class="ox"><table class="wt"><thead><tr><th>Date</th><th>Vendor</th><th>Type</th><th>Work</th><th>Client</th><th>Vehicle</th><th>Bought for</th><th>Charged</th><th>Margin</th></tr></thead><tbody id="vendBody"></tbody></table></div>
+        <label style="display:flex;align-items:center;gap:8px;margin:18px 0 8px;font-weight:700;font-size:.88rem;cursor:pointer;">
+          <input type="checkbox" id="vendShowMissing" onchange="renderVendors()"/> ⚠️ Works missing purchase details (<span id="vendMissingCount">0</span>)
+        </label>
+        <div id="vendMissing" style="display:none;"></div>
+      </div>
+    </div>
+
     <div class="page" id="page-officeSpend">
       <div class="card">
         <div class="card-title">🧾 RTO Inside Spend</div>
@@ -2448,7 +2500,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
     <div class="page" id="page-accessLog">
       <div class="card">
         <div class="card-title">📜 Access Log</div>
-        <div class="ox"><table class="wt"><thead><tr><th>Name</th><th>Role</th><th>Date</th><th>Time</th><th>Location</th></tr></thead><tbody id="accessLogBody"></tbody></table></div>
+        <div id="accessLogBody"></div>
       </div>
     </div>
 
@@ -2537,7 +2589,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
         <button class="btn btn-primary btn-sm" onclick="showAddCash()">+ Add Entry</button>
       </div>
       <div class="stats-row" id="cashStats"></div>
-      <div class="ox"><table class="wt"><thead><tr><th>Date</th><th>Type</th><th>Amount (₹)</th><th>Description</th><th>Balance After</th><th>By</th></tr></thead><tbody id="cashBody"></tbody></table></div>
+      <div class="ox"><table class="wt"><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Amount (₹)</th><th>Balance After</th><th>By</th></tr></thead><tbody id="cashBody"></tbody></table></div>
     </div>
   </div>
 
@@ -2994,6 +3046,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
     <div class="md-title">📝 Add Details</div>
     <div id="adWorkInfo" style="font-size:.85rem;margin-bottom:14px;"></div>
     <div id="adExpiryFields" style="margin-bottom:14px;"></div>
+    <div id="adPurchaseFields" style="margin-bottom:14px;"></div>
     <div class="field">
       <label>Add Documents (optional)</label>
       <input type="file" id="adDocInput" multiple accept="image/*,application/pdf" style="width:100%;padding:8px;border:1.5px solid var(--grayb);border-radius:9px;"/>
@@ -4376,14 +4429,14 @@ function updateSidebarBadges() {
 // ============================================================
 // NAVIGATION
 // ============================================================
-const pageTitles={dashboard:'🏠 Dashboard',newWork:'➕ New Work',verification:'🔍 Verification',allWork:'📋 All Works',datewise:'📅 Date / Month Filter',overdue:'⚠️ Overdue Works',udhari:'⚖️ Client Balances',expiry:'🔔 Expiry',clientHistory:'👤 Client History',bankLedger:'🏦 Bank Ledger',dailySummary:'📊 Daily Summary',staff:'👥 Staff & Salary',performance:'🏆 Staff Performance',accessLog:'📜 Access Log',manageStaff:'⚙️ Manage Staff',followup:'📌 Follow-ups',cashTracker:'💵 Cash in Hand',pnl:'📈 Monthly P&L',attendance:'🕐 Attendance',reconcile:'🔍 Bank Reconciliation',dues:'💳 Dues (by Client)',combinedBalance:'💰 Combined Balance',officeSpend:'🧾 RTO Inside Spend',officeExpenditure:'💼 Office Expenditure',rejectedWorks:'❌ Rejected Works',addInquiry:'📝 Add Inquiry',allInquiry:'📂 All Inquiries',payments:'💰 Payments',employeeLedger:'👤 Employee Ledger',complaints:'📣 Complaints'};
+const pageTitles={vendors:'🏪 Vendors',dashboard:'🏠 Dashboard',newWork:'➕ New Work',verification:'🔍 Verification',allWork:'📋 All Works',datewise:'📅 Date / Month Filter',overdue:'⚠️ Overdue Works',udhari:'⚖️ Client Balances',expiry:'🔔 Expiry',clientHistory:'👤 Client History',bankLedger:'🏦 Bank Ledger',dailySummary:'📊 Daily Summary',staff:'👥 Staff & Salary',performance:'🏆 Staff Performance',accessLog:'📜 Access Log',manageStaff:'⚙️ Manage Staff',followup:'📌 Follow-ups',cashTracker:'💵 Cash in Hand',pnl:'📈 Monthly P&L',attendance:'🕐 Attendance',reconcile:'🔍 Bank Reconciliation',dues:'💳 Dues (by Client)',combinedBalance:'💰 Combined Balance',officeSpend:'🧾 RTO Inside Spend',officeExpenditure:'💼 Office Expenditure',rejectedWorks:'❌ Rejected Works',addInquiry:'📝 Add Inquiry',allInquiry:'📂 All Inquiries',payments:'💰 Payments',employeeLedger:'👤 Employee Ledger',complaints:'📣 Complaints'};
 
 // Track current page for filter reset
 let currentActivePage = 'dashboard';
 
 function showPage(page) {
   const ownerPages=['reconcile','combinedBalance','pnl','rejectedWorks','officeExpenditure','dailySummary','staff','performance','manageStaff','accessLog'];
-  const ownerManagerPages=['verification'];
+  const ownerManagerPages=['verification','vendors'];
   if(ownerPages.includes(page) && currentUser && (currentUser.role!=='owner'&&currentUser.role!=='creator')){
     return; // silent — nav link is hidden anyway
   }
@@ -4402,7 +4455,7 @@ function showPage(page) {
   document.getElementById('pageTitle').textContent=pageTitles[page]||page;
   if(page==='newWork') initNewWorkDate();
   if(page !== 'newWork') resetNewWorkForm();
-  const renders={allWork:renderWorkTable,overdue:renderOverdue,udhari:renderUdhari,expiry:renderExpiry,bankLedger:renderLedger,staff:renderSalary,performance:renderPerformance,accessLog:renderAccessLog,manageStaff:renderManageStaff,dashboard:renderDashboard,dailySummary:renderSummary,datewise:renderDateWise,followup:renderFollowups,cashTracker:renderCashTracker,pnl:renderPnL,attendance:renderAttendance,reconcile:renderReconcilePage,dues:renderDues,combinedBalance:renderCombinedBalance,officeSpend:renderOfficeSpend,officeExpenditure:renderOfficeExpenditure,verification:renderVerification,rejectedWorks:renderRejectedWorks,addInquiry:renderAddInquiry,allInquiry:renderAllInquiry,payments:renderPayments,employeeLedger:renderEmployeeLedger,complaints:renderComplaints};
+  const renders={vendors:renderVendors,allWork:renderWorkTable,overdue:renderOverdue,udhari:renderUdhari,expiry:renderExpiry,bankLedger:renderLedger,staff:renderSalary,performance:renderPerformance,accessLog:renderAccessLog,manageStaff:renderManageStaff,dashboard:renderDashboard,dailySummary:renderSummary,datewise:renderDateWise,followup:renderFollowups,cashTracker:renderCashTracker,pnl:renderPnL,attendance:renderAttendance,reconcile:renderReconcilePage,dues:renderDues,combinedBalance:renderCombinedBalance,officeSpend:renderOfficeSpend,officeExpenditure:renderOfficeExpenditure,verification:renderVerification,rejectedWorks:renderRejectedWorks,addInquiry:renderAddInquiry,allInquiry:renderAllInquiry,payments:renderPayments,employeeLedger:renderEmployeeLedger,complaints:renderComplaints};
   if(renders[page]) renders[page]();
   closeSidebar();
 }
@@ -5265,6 +5318,15 @@ function payRowChange(sel) {
     empSel.innerHTML = allStaff.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('');
     empSel.style.display = 'flex';
   } else { empSel.style.display='none'; }
+  // Unpaid row: pre-fill with what is still due (work value − Cash/UPI rows)
+  if(amtInp && !amtInp.value && sel.value==='Unpaid') {
+    const wv = getVWRows().reduce((s,r)=>s+(r.rowWorkValue||0),0);
+    const paid = [...document.querySelectorAll('.pay-row')].filter(r=>{ const m=r.querySelector('.pay-mode-sel').value; return m && m!=='Unpaid'; })
+      .reduce((s,r)=>s+(parseFloat(r.querySelector('.pay-amt-inp').value)||0),0);
+    if(wv-paid>0) amtInp.value = wv-paid;
+    calcRemaining();
+    return;
+  }
   // Auto-fill amount from w_amount if this is the only row and amount is empty
   if(amtInp && !amtInp.value) {
     const total = parseFloat(document.getElementById('w_amount')?.value)||0;
@@ -5277,13 +5339,28 @@ function payRowChange(sel) {
 
 function calcRemaining() {
   const wv = getVWRows().reduce((s,r)=>s+(r.rowWorkValue||0),0);
-  const received = parseFloat(document.getElementById('w_amount').value)||0;
+  const typedReceived = parseFloat(document.getElementById('w_amount').value)||0;
   const div = document.getElementById('remainingBal');
 
-  // Validate payment modes sum vs amount received
-  const payAmts = [...document.querySelectorAll('.pay-amt-inp')].map(i=>parseFloat(i.value)||0);
-  const paySum = payAmts.reduce((s,v)=>s+v,0);
+  // Only Cash/UPI rows are money received; Unpaid rows are dues
+  const rowsNow = [...document.querySelectorAll('.pay-row')].map(r=>({
+    mode: r.querySelector('.pay-mode-sel')?.value||'', amt: parseFloat(r.querySelector('.pay-amt-inp')?.value)||0 }));
+  const paidRows = rowsNow.filter(r=>r.mode && r.mode!=='Unpaid' && r.mode!=='ExcessPaid');
+  const unpaidOnly = rowsNow.some(r=>r.mode==='Unpaid') && !paidRows.length;
+  const paySum = paidRows.reduce((s,r)=>s+r.amt,0);
+  // Unpaid-only work: nothing is received, whatever was typed in Amount Received
+  const received = unpaidOnly ? 0 : typedReceived;
   const diff = received - paySum;
+
+  if(unpaidOnly && typedReceived > 0) {
+    div.style.display='block';
+    div.style.background='#fefce8'; div.style.color='#92400e'; div.style.border='1.5px solid #fde68a';
+    div.style.fontSize=''; div.style.fontWeight='';
+    div.innerHTML = `⏳ Mode is <strong>Unpaid</strong> — nothing is recorded as received. `+
+      (wv>0 ? `<strong>${inr(wv)}</strong> will be saved as the client's DUE.` : `The Unpaid amount will be saved as the client's DUE.`)+
+      ` <span style="font-weight:400;">(Amount Received should be 0.)</span>`;
+    return;
+  }
 
   if(received > 0 && paySum > 0 && Math.abs(diff) > 0.5) {
     div.style.display='block';
@@ -5353,11 +5430,25 @@ function wtSearchInput(input) {
 }
 function wtFilterOptions(input) {
   const q = input.value.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const dd = input.parentElement.querySelector('.wtype-dropdown');
+  dd?.querySelectorAll('.wtopt-past').forEach(o=>o.remove());
   const opts = input.parentElement.querySelectorAll('.wtopt');
   opts.forEach(opt=>{
     const txt = opt.textContent.toLowerCase().replace(/[^a-z0-9]/g,'');
     opt.style.display = (!q || txt.includes(q)) ? 'block' : 'none';
   });
+  // Also search past "Others" work descriptions (e.g. typing "plate" finds "Number plate repair")
+  if(dd && q.length >= 2) {
+    const matches = pastOthersDescriptions().filter(d=>d.toLowerCase().replace(/[^a-z0-9]/g,'').includes(q)).slice(0,8);
+    matches.forEach(d=>{
+      const o = document.createElement('div');
+      o.className = 'wtopt wtopt-past'; o.dataset.val = 'Others'; o.dataset.spec = d;
+      o.textContent = '📦 Others — ' + d;
+      o.style.display = 'block';
+      o.onclick = function(){ wtSelectOption(this); };
+      dd.appendChild(o);
+    });
+  }
 }
 function wtKeyNav(input, e) {
   const dd = input.parentElement.querySelector('.wtype-dropdown');
@@ -5416,11 +5507,17 @@ function wtSelectOption(opt) {
   const searchInput = container.querySelector('.wtype-search');
   const val = opt.dataset.val;
   if(hidden) hidden.value = val;
-  if(searchInput) searchInput.value = opt.textContent.trim();
+  if(searchInput) searchInput.value = opt.dataset.spec ? '📦 Others' : opt.textContent.trim();
   const dd = container.querySelector('.wtype-dropdown');
   if(dd) dd.style.display='none';
   // Trigger type change logic
   vwTypeChange(hidden || opt, val);
+  // Picked a past "Others" description → fill it in
+  if(opt.dataset.spec) {
+    const row = (hidden||container).closest('.vw-row, .ew-vw-row') || container.parentElement;
+    const spec = row && row.querySelector('.x-others-spec');
+    if(spec) { spec.value = opt.dataset.spec; spec.dispatchEvent(new Event('input',{bubbles:true})); }
+  }
 }
 
 // Helper: styled mini input/select for extra fields
@@ -5646,7 +5743,8 @@ function vwTypeChange(el, forcedVal) {
       break;
 
     case 'Others':
-      html = _xInp('x-others-spec','Specify work type in detail…');
+      ensureOthersDatalist();
+      html = _xInp('x-others-spec','Specify work type in detail… (type to search past ones)','text','list="othersSpecList" autocomplete="off"');
       break;
 
     default:
@@ -5758,7 +5856,7 @@ function addVWRow() {
         <div class="wtopt" data-val="Insurance" onclick="wtSelectOption(this)">🛡️ Insurance</div>
         <div class="wtopt" data-val="RoadTax" onclick="wtSelectOption(this)">🛣️ Road Tax</div>
         <div class="wtopt" data-val="PUC" onclick="wtSelectOption(this)">🌿 PUC</div>
-        <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div>
+        <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div>
         <div class="wtopt" data-val="DrivingLicense" onclick="wtSelectOption(this)">🪪 Driving License</div>
         <div class="wtopt" data-val="Others" onclick="wtSelectOption(this)">📦 Others</div>
           <div class="wtopt" data-val="DCRB" onclick="wtSelectOption(this)">📃 DCRB</div>
@@ -5881,7 +5979,7 @@ function resetVWRows() {
           <div class="wtopt" data-val="Insurance" onclick="wtSelectOption(this)">🛡️ Insurance</div>
           <div class="wtopt" data-val="RoadTax" onclick="wtSelectOption(this)">🛣️ Road Tax</div>
           <div class="wtopt" data-val="PUC" onclick="wtSelectOption(this)">🌿 PUC</div>
-          <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div>
+          <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div>
           <div class="wtopt" data-val="DrivingLicense" onclick="wtSelectOption(this)">🪪 Driving License</div>
           <div class="wtopt" data-val="Others" onclick="wtSelectOption(this)">📦 Others</div>
           <div class="wtopt" data-val="DCRB" onclick="wtSelectOption(this)">📃 DCRB</div>
@@ -5940,19 +6038,23 @@ async function _doSubmitWork() {
   if(!payRows.length){toast('Select at least one payment mode','error');return;}
   if(payRows.some(r=>r.mode==='UPI'&&!r.bank)){toast('Select bank for UPI payment','error');return;}
 
-  let totalPaid = payRows.reduce((s,r)=>s+r.amount,0);
+  // "Unpaid" rows are money still DUE from the client — never counted as received
+  // (was: every row's amount was added to total paid, so an Unpaid ₹500 saved as fully paid).
+  const isPaidRow = r => r.mode!=='Unpaid' && r.mode!=='ExcessPaid';
+  let totalPaid = payRows.filter(isPaidRow).reduce((s,r)=>s+r.amount,0);
+  const unpaidBooked = payRows.filter(r=>r.mode==='Unpaid').reduce((s,r)=>s+r.amount,0);
 
-  // Validate payment modes sum == amount received (skip for Unpaid-only works)
-  const hasNonUnpaid = payRows.some(r=>r.mode!=='Unpaid'&&r.mode!=='ExcessPaid');
+  // Validate: Cash/UPI rows must add up to Amount Received
+  const hasNonUnpaid = payRows.some(isPaidRow);
   if(hasNonUnpaid && totalPaid > 0) {
-    const paySum = payRows.filter(r=>r.mode!=='Unpaid'&&r.mode!=='ExcessPaid').reduce((s,r)=>s+r.amount,0);
     const nonUnpaidReceived = parseFloat(document.getElementById('w_amount').value)||0;
-    if(nonUnpaidReceived > 0 && Math.abs(paySum - nonUnpaidReceived) > 0.5) {
-      toast(`Payment modes total (${inr(paySum)}) must equal amount received (${inr(nonUnpaidReceived)})`, 'error');
+    if(nonUnpaidReceived > 0 && Math.abs(totalPaid - nonUnpaidReceived) > 0.5) {
+      toast(`Cash/UPI rows total ${inr(totalPaid)} but Amount Received is ${inr(nonUnpaidReceived)}. Unpaid rows are dues, not money received — set Amount Received to ${inr(totalPaid)}.`, 'error');
       return;
     }
   }
-  let remaining = workValue>0 ? Math.max(0,workValue-totalPaid) : 0;
+  // Due = work value − money actually received. If no work value was entered, the Unpaid amount is the due.
+  let remaining = workValue>0 ? Math.max(0,workValue-totalPaid) : unpaidBooked;
   const clientId = await getOrCreateClientId(phone);
 
   // Check if client has existing dues — warn before proceeding
@@ -6011,7 +6113,7 @@ async function _doSubmitWork() {
       } catch(e) { console.warn('Excess adjust failed:', e); }
     }
     totalPaid += excessUsed;
-    if(workValue>0) remaining = Math.max(0, workValue-totalPaid);
+    remaining = workValue>0 ? Math.max(0, workValue-totalPaid) : Math.max(0, unpaidBooked-excessUsed);
     toast('Applied '+inr(excessUsed)+' excess to this work','success');
   }
 
@@ -6335,11 +6437,15 @@ function transferOwnerConflict(vwRows, ownerName, phone){
 // ============================================================
 const LIST_FIRST = 150, LIST_STEP = 300;
 const _limitedLists = {};
-function renderLimited(tbody, items, rowFn, colspan, onAfter) {
+// sortKeys (optional): item → array of raw values per column, so column sorting
+// doesn't have to build every row's HTML (fast with tens of thousands of rows).
+function renderLimited(tbody, items, rowFn, colspan, onAfter, sortKeys) {
   if(!tbody) return;
   const id = tbody.id || '';
-  const st = { items, rowFn, colspan: colspan||10, shown: 0, onAfter };
+  const st = { items, rowFn, colspan: colspan||10, shown: 0, onAfter, sortKeys };
   if(id) _limitedLists[id] = st;
+  const _ts = id && tbody.tagName==='TBODY' && _tableSort[id];
+  if(_ts) _sortLimitedItems(st, _ts.col, _ts.dir); // keep the column the user sorted by
   tbody.innerHTML = '';
   _appendLimited(tbody, st, LIST_FIRST);
 }
@@ -6364,6 +6470,8 @@ function _appendLimited(tbody, st, count) {
       : `<div class="show-more-row" style="text-align:center;padding:14px;">${inner}</div>`;
   }
   tbody.insertAdjacentHTML('beforeend', html);
+  const _ts = tbody.id && _tableSort[tbody.id];
+  if(_ts && tbody.closest('table')) _markHeaders(tbody.closest('table'), _ts.col, _ts.dir);
   if(st.onAfter) { try { st.onAfter(); } catch(e) { console.warn(e); } }
 }
 function renderWorkTable(){
@@ -6391,7 +6499,9 @@ function renderWorkTable(){
     (w.chassisLast5||'').toLowerCase().includes(search)||
     (w.engineLast5||'').toLowerCase().includes(search)||
     // also search inside vehicleWorkItems for chassis/engine
-    (()=>{try{const items=JSON.parse(w.vehicleWorkItems||'[]');return items.some(r=>(r.chassisLast5||'').toLowerCase().includes(search)||(r.engineLast5||'').toLowerCase().includes(search));}catch(e){return false;}})()
+    (()=>{try{const items=JSON.parse(w.vehicleWorkItems||'[]');return items.some(r=>(r.chassisLast5||'').toLowerCase().includes(search)||(r.engineLast5||'').toLowerCase().includes(search)||String(r.othersSpec||r.othersSpecify||'').toLowerCase().includes(search));}catch(e){return false;}})()||
+    (w.othersSpecify||'').toLowerCase().includes(search)||
+    (()=>{try{if(!String(w.completionExtras||'').toLowerCase().includes(search))return false;const ex=JSON.parse(w.completionExtras||'{}')||{};if(String(ex.insPolicy||'').toLowerCase().includes(search)||String(ex.insCompany||'').toLowerCase().includes(search)||String(ex.vltdImei||'').toLowerCase().includes(search))return true;return Object.values(ex.purchases||{}).some(p=>p&&String(p.vendor||'').toLowerCase().includes(search));}catch(e){return false;}})()
   );}
   if(fType) list=list.filter(w=>w.workType===fType);
   if(fStatus==='open') list=list.filter(w=>w.status==='open'||w.status==='partial');
@@ -6448,7 +6558,10 @@ function renderWorkTable(){
         ${w.status!=='done'?`<button class="btn btn-sm btn-primary" onclick="openCloseWork('${w._key}')" title="Close Work (only allowed when there are no dues)">🔒 Close</button>`:''}
       </div>
     </td>
-  </tr>`; }, 10, sizeSoldWatermarks);
+  </tr>`; }, 10, sizeSoldWatermarks, w => [
+    Number(w.workNum)||0, w.clientId||'', w.ownerName||w.clientName||'', dedupVeh(w.vehicles||w.vehicle||''),
+    workTypesOf(w).map(t=>wtLabelPlain(t)).join(' + '), Number(w.totalPaid!=null?w.totalPaid:w.amount)||0,
+    w.status||'', w.takenBy||'', workDateKey(w), null ]);
 }
 // Stretch each "VEHICLE SOLD" watermark across its whole row (it lives in the first cell)
 function sizeSoldWatermarks(){
@@ -6468,7 +6581,7 @@ const _allWorkTypes = [
   {val:'Hypothecation',label:'🔗 Hypothecation'},{val:'Fitness',label:'✅ Fitness'},{val:'Alteration',label:'🔧 Alteration'},
   {val:'Conversion',label:'🔀 Conversion'},{val:'RCNOC',label:'📤 RC NOC'},{val:'Permit',label:'🗺️ Permit'},
   {val:'TradeCertificate',label:'🏷️ Trade Certificate'},{val:'Challan',label:'⚖️ Challan'},{val:'Insurance',label:'🛡️ Insurance'},
-  {val:'RoadTax',label:'🛣️ Road Tax'},{val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},
+  {val:'RoadTax',label:'🛣️ Road Tax'},{val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},
   {val:'DrivingLicense',label:'🪪 Driving License'},{val:'Others',label:'📦 Others'},
   {val:'DCRB',label:'📃 DCRB'},{val:'VIPNumber',label:'⭐ VIP Number'}
 ];
@@ -6836,12 +6949,13 @@ async function renderAllInquiry() {
 
   const el = document.getElementById('inqList');
   if(!list.length){ el.innerHTML=`<div class="nd">No ${tab} inquiries found</div>`; return; }
+  list = sortCardList('inqList', list, {date: i=>Number(i.timestamp)||i.date, name: i=>i.owner_name, num: i=>i.inquiry_num});
 
   el.innerHTML = list.map(inq=>`
     <div style="background:${inq.status==='open'?'#f8fafc':'#fafafa'};border:1.5px solid ${inq.status==='open'?'#e0e7ff':'#e5e7eb'};border-radius:12px;padding:14px 16px;margin-bottom:10px;">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span style="background:#6d28d9;color:#fff;border-radius:8px;padding:2px 10px;font-size:.78rem;font-weight:800;">I${inq.inquiry_num}</span>
+          <span style="background:#6d28d9;color:#fff;border-radius:8px;padding:2px 10px;font-size:.78rem;font-weight:800;">I${inq.inquiry_num ?? '—'}</span>
           <span style="background:${inq.status==='open'?'#dbeafe':'#fee2e2'};color:${inq.status==='open'?'#1d4ed8':'#be123c'};border-radius:20px;padding:2px 9px;font-size:.73rem;font-weight:700;">${inq.status==='open'?'🟢 Open':'🔴 Closed'}</span>
           ${inq.end_type==='done'?'<span style="background:#dcfce7;color:#166534;border-radius:20px;padding:2px 9px;font-size:.73rem;font-weight:700;">✅ Work Done</span>':inq.end_type==='notdone'?'<span style="background:#fee2e2;color:#be123c;border-radius:20px;padding:2px 9px;font-size:.73rem;font-weight:700;">❌ Not Done</span>':''}
         </div>
@@ -7021,7 +7135,8 @@ let rejectingWorkKey = null;
 
 function renderVerification() {
   renderWorkloadSummary();
-  const list = allWorks.filter(w=>w.status==='pending_verification');
+  const list = sortCardList('verificationList', allWorks.filter(w=>w.status==='pending_verification'),
+    {date: workDateKey, name: w=>w.ownerName||w.clientName, num: w=>w.workNum, amount: w=>w.workValue});
   const el = document.getElementById('verificationList');
   const badge = document.getElementById('verificationBadgeCount');
   if(badge){ if(list.length>0){badge.textContent=list.length+' pending';badge.style.display='inline';}else{badge.style.display='none';} }
@@ -7030,7 +7145,8 @@ function renderVerification() {
     return;
   }
   el.innerHTML = list.map(w=>{
-    const canVerify = (currentUser.role==='owner'||currentUser.role==='creator') || (currentUser.role==='manager' && w.takenByKey!==currentUser.key);
+    // Owners and managers can verify any work, including works they entered themselves
+    const canVerify = ['owner','creator','manager'].includes(currentUser.role);
     return `<div style="background:var(--pl);border-radius:var(--rad);padding:16px;margin-bottom:14px;border:2px solid var(--o);">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
         <div>
@@ -7073,8 +7189,8 @@ function renderVerification() {
 async function verifyWork(key) {
   const w = allWorks.find(x=>x._key===key);
   if(!w) return;
-  if(currentUser.role==='manager' && w.takenByKey===currentUser.key){
-    toast('You cannot verify your own work','error'); return;
+  if(!['owner','creator','manager'].includes(currentUser.role)){
+    toast('Only the owner or a manager can verify works','error'); return;
   }
   const assignSel = document.getElementById('assignSel_'+key);
   const assignedTo = assignSel ? assignSel.value.trim() : '';
@@ -7185,6 +7301,9 @@ async function renderRejectedWorks() {
   } catch(e) { console.warn('Failed to load legacy rejected works:', e); }
 
   if(!list.length){el.innerHTML='<div class="nd" style="padding:40px;">No rejected works</div>';return;}
+  list = sortCardList('rejectedWorksList', list, {
+    date: w => { const r = w.rejectedAt; const t = typeof r==='number' ? r : (r ? Date.parse(r) : NaN); return isNaN(t) ? (Number(w.timestamp)||null) : t; },
+    name: w => w.ownerName||w.clientName, num: w => w.workNum, amount: w => w.workValue });
   el.innerHTML = list.map(w=>`
     <div style="background:#fff5f5;border:2px solid #fca5a5;border-radius:var(--rad);padding:16px;margin-bottom:14px;">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
@@ -7498,6 +7617,9 @@ function renderUdhari(){
   if(tabFilter==='excess') list=excessWorks;
   else if(tabFilter==='overspent') list=overspentWorks;
   else list=dueList;
+  // newest first, by the date shown in the Date column (completed date, else work date)
+  const _shownDate = w => (dateKeyOf(w.completedDate||w.date)||0)*1e5 + _timeKey(w.time||'');
+  list = [...list].sort((a,b)=>_shownDate(b)-_shownDate(a));
 
   if(ageFilter!=='all') {
     list = list.filter(w=>{
@@ -7639,7 +7761,7 @@ const _mexpWtList = [
   {val:'RCNOC',label:'📤 RC NOC'},{val:'Permit',label:'🗺️ Permit'},
   {val:'TradeCertificate',label:'🏷️ Trade Certificate'},{val:'Challan',label:'⚖️ Challan'},
   {val:'Insurance',label:'🛡️ Insurance'},{val:'RoadTax',label:'🛣️ Road Tax'},
-  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},
+  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},
   {val:'DrivingLicense',label:'🪪 Driving License'},{val:'Others',label:'📦 Others'},
   {val:'DCRB',label:'📃 DCRB'},{val:'VIPNumber',label:'⭐ VIP Number'}
 ];
@@ -7707,7 +7829,8 @@ function mexpInjectExtras(val) {
       html = _xInp('x-noc-district','District') + _xInp('x-noc-state','State') + _xInp('x-noc-rto','RTO Code');
       break;
     case 'Others':
-      html = _xInp('x-others-spec','Specify work type in detail…');
+      ensureOthersDatalist();
+      html = _xInp('x-others-spec','Specify work type in detail… (type to search past ones)','text','list="othersSpecList" autocomplete="off"');
       break;
   }
   container.innerHTML = html ? '<div style="background:var(--bg2);border-radius:10px;padding:12px;border:1px solid var(--grayb);">' + html + '</div>' : '';
@@ -7875,6 +7998,9 @@ function renderExpiry(){
 
   if(expiryFilter !== 'lost') {
     list.sort((a,b)=>new Date(a.expiryDate)-new Date(b.expiryDate));
+    // Renewal to-do list: soonest expiry first by default; other orders in the Sort menu
+    list = sortCardList('expiryList', list, {due: w=>w.expiryDate, date: workDateKey, name: w=>w.ownerName||w.clientName, num: w=>w.workNum},
+      ['dueSoon','dueLate','newest','oldest','nameAsc','nameDesc','numDesc','numAsc']);
   }
 
   const el=document.getElementById('expiryList');
@@ -8437,7 +8563,7 @@ function viewWork(key){
   const paySection = payModes.length ? payModes.map(m =>
     `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:var(--bg2);border-radius:8px;margin-bottom:5px;border:1px solid var(--grayb);">
       <div><span style="font-weight:700;font-size:.85rem;">${esc(m.mode)}</span>${m.bank?` <span style="color:var(--text3);font-size:.8rem;">(${esc(m.bank)})</span>`:''}${m.employee?` <span style="color:var(--acc);font-size:.78rem;">— ${esc(m.employee)}</span>`:''}${m.payDate?` <span style="color:var(--text3);font-size:.72rem;">· ${esc(m.payDate)}</span>`:''}</div>
-      <span style="font-family:var(--font-num);font-weight:700;font-size:.88rem;color:var(--g);">${inr(m.amount||0)}</span>
+      <span style="font-family:var(--font-num);font-weight:700;font-size:.88rem;color:${m.mode==='Unpaid'?'var(--r)':'var(--g)'};">${m.mode==='Unpaid'?'Due ':''}${inr(m.amount||0)}</span>
     </div>`
   ).join('') : `<div style="padding:8px 12px;background:var(--bg2);border-radius:8px;font-size:.85rem;">${esc(w.payMode||'—')}: <strong>${inr(w.amount||0)}</strong></div>`;
 
@@ -8557,6 +8683,7 @@ function viewWork(key){
           }).join('') + '</div>';
       } catch(e) { return ''; }
     })()}
+    ${purchaseSummaryHtml(w)}
   `;
   openModal('workDetailModal');
 }
@@ -8604,6 +8731,7 @@ function openAddDetails(key) {
   document.getElementById('adExpiryFields').innerHTML = fields
     ? `<div style="font-weight:700;font-size:.84rem;margin-bottom:8px;">⏰ Expiry details${isDone?' <span style="font-weight:400;font-size:.72rem;color:var(--gray);">(saved values are locked; empty ones can still be filled)</span>':''}</div>${fields}`
     : '';
+  document.getElementById('adPurchaseFields').innerHTML = purchaseFieldsHtml('ad', w, isDone);
   const di = document.getElementById('adDocInput'); if(di) di.value = '';
   const btn = document.getElementById('adSaveBtn');
   if(btn) { btn.disabled=false; btn.dataset.busy=''; btn.textContent='💾 Save Details'; }
@@ -8621,7 +8749,7 @@ async function persistWorkExpiry(w, saved, read) {
   const isDone = w.status==='done';
   const merged = {...saved};
   Object.keys(read).forEach(k => { if(isDone && saved[k]) return; merged[k] = read[k]; });
-  const expiry = merged.insExpiry||merged.fitnessExpiry||merged.permitExpiry||merged.dlExpiry||merged.pucExpiry||merged.roadTaxExpiry||'';
+  const expiry = merged.insExpiry||merged.fitnessExpiry||merged.permitExpiry||merged.dlExpiry||merged.pucExpiry||merged.roadTaxExpiry||merged.vltdExpiry||'';
   const nat = merged.permitExpiryNational||'';
   const newExpiry = (isDone && w.expiryDate) ? w.expiryDate : (expiry || w.expiryDate || '');
   const newNat    = (isDone && w.expiryNational) ? w.expiryNational : (nat || w.expiryNational || '');
@@ -8649,7 +8777,24 @@ async function adSaveDetails() {
   try { saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
   const read = readExpiryFields('ad');
   const expiryChanged = Object.keys(read).some(k => (read[k]||'') !== (saved[k]||''));
-  if(!files.length && !expiryChanged) { toast('Add a document or fill an expiry detail first','warn'); return; }
+  const pr = readPurchaseFields('adPurchaseFields');
+  if(pr.error) { toast(pr.error,'error'); return; }
+  const savedP = (saved.purchases && typeof saved.purchases==='object') ? saved.purchases : {};
+  const pm = mergePurchases(savedP, pr.purchases, w.status==='done');
+  if(!files.length && !expiryChanged && !pm.changed) { toast('Add a document or fill in a detail first','warn'); return; }
+  // Duplicate insurance policy number on another work? (common typing mistake)
+  const newPolicy = String(read.insPolicy||'').trim();
+  if(newPolicy && newPolicy !== String(saved.insPolicy||'').trim()) {
+    const dup = allWorks.find(x=>{ if(x._key===key) return false; try{ return String((JSON.parse(x.completionExtras||'{}')||{}).insPolicy||'').trim().toLowerCase()===newPolicy.toLowerCase(); }catch(e){ return false; } });
+    if(dup && !confirm(`⚠️ Policy no. ${newPolicy} is already saved on Work #${dup.workNum} (${dup.ownerName||dup.clientName}).\n\nSave it on this work too?`)) return;
+  }
+  // Purchases ride along in completion_extras (one write, together with expiry details)
+  let savedForWrite = saved;
+  if(pm.changed) {
+    savedForWrite = {...saved, purchases: pm.merged};
+    const insP = Object.values(pm.merged).find(p=>p && p.cat==='Insurance' && p.vendor);
+    if(insP && !(w.status==='done' && saved.insCompany)) savedForWrite.insCompany = insP.vendor; // keeps older screens/receipts showing the company
+  }
 
   if(btn) { btn.dataset.busy='1'; btn.disabled=true; btn.textContent='⏳ Saving…'; }
   try {
@@ -8661,16 +8806,17 @@ async function adSaveDetails() {
         if(url) newDocs.push({name:file.name, url, type:file.type, uploadedAt:Date.now(), by:currentUser?.name||''});
       }
       if(newDocs.length) { await appendDocsToWork(key, newDocs); docsSaved = newDocs.length; }
-      else if(!expiryChanged) { toast('Upload failed — nothing was saved','error'); return; }
-      else toast('Document upload failed — saving expiry details only','warn');
+      else if(!expiryChanged && !pm.changed) { toast('Upload failed — nothing was saved','error'); return; }
+      else toast('Document upload failed — saving the other details only','warn');
     }
-    if(expiryChanged) await persistWorkExpiry(w, saved, read);
+    if(expiryChanged || pm.changed) await persistWorkExpiry(w, savedForWrite, read);
     await loadAllData();
     try { updateSidebarBadges(); } catch(e){}
     closeModal('addDetailsModal');
     const parts = [];
     if(docsSaved) parts.push(docsSaved+' document'+(docsSaved>1?'s':''));
     if(expiryChanged) parts.push('expiry details');
+    if(pm.changed) parts.push('purchase details');
     toast('✅ Saved: '+parts.join(' + '),'success');
     viewWork(key);
   } catch(e) {
@@ -8679,6 +8825,698 @@ async function adSaveDetails() {
   } finally {
     if(btn) { btn.dataset.busy=''; btn.disabled=false; btn.textContent='💾 Save Details'; }
   }
+}
+
+// ============================================================
+// VENDORS / PURCHASE TRACKING (VLTD, PUC, HSRP, Insurance)
+// Saved per vehicle+work item in completion_extras.purchases (no new table / SQL needed).
+// ============================================================
+const VENDOR_CATS = {
+  VLTD:      { icon:'📡', name:'VLTD',      who:'VLTD purchased from',
+               vendors:['Pratima Srivastava','Ankit Ray','Deepak (Sant Kabir Nagar)','Bobby (Shahjahanpur)','Sandeep Srivastava','Hitesh Shukla'] },
+  PUC:       { icon:'🌿', name:'PUC',       who:'PUC bought from',
+               vendors:['Gandhi','Arif'] },
+  HSRP:      { icon:'🔖', name:'HSRP',      who:'HSRP bought from',
+               vendors:['Rajan','Rohit','Pashupati'] },
+  Insurance: { icon:'🛡️', name:'Insurance', who:'Insurance via (company / agent)',
+               vendors:['ICICI Lombard','PolicyBazaar','Shriram','Raju','New India','Anup Srivastava','Universal Sompo'] }
+};
+const VENDOR_OTHER = '__other__';
+const KEEP_PRICE = '__keep__';
+// Margin & vendor export: owner only.  Purchase prices & Vendors page: owner + manager.
+function canSeeMargin(){ return !!currentUser && (currentUser.role==='owner' || currentUser.role==='creator'); }
+function canSeePrices(){ return !!currentUser && ['owner','creator','manager'].includes(currentUser.role); }
+
+function _pNormVeh(v){ return String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+
+// Work items that need purchase details, each with a stable key
+const _VENDOR_TYPE_RE = /"(VLTD|PUC|HSRP|Insurance)"/;
+// Work objects are replaced on every data load, so caching per object is always fresh
+const _purItemsCache = new WeakMap(), _purSavedCache = new WeakMap();
+function purchaseItemsOf(w){
+  if(_purItemsCache.has(w)) return _purItemsCache.get(w);
+  const r = _purchaseItemsOf(w); _purItemsCache.set(w, r); return r;
+}
+function _purchaseItemsOf(w){
+  if(!VENDOR_CATS[w.workType] && !_VENDOR_TYPE_RE.test(String(w.vehicleWorkItems||''))) return []; // quick skip
+  let items = [];
+  try { items = JSON.parse(w.vehicleWorkItems||'[]'); } catch(e){}
+  if(!Array.isArray(items) || !items.length) items = [{vehicle: w.vehicles||w.vehicle||'', workType: w.workType, rowWorkValue: w.workValue||0}];
+  const seen = {}, out = [];
+  items.forEach(r=>{
+    if(!r || !VENDOR_CATS[r.workType]) return;
+    const base = r.workType + '|' + _pNormVeh(r.vehicle);
+    seen[base] = (seen[base]||0) + 1;
+    const key = seen[base] > 1 ? base + '#' + seen[base] : base;
+    const charged = Number(r.rowWorkValue) || ((Number(r.fee)||0) + (Number(r.penalty)||0)) || 0;
+    out.push({key, cat: r.workType, vehicle: r.vehicle||'', charged});
+  });
+  return out;
+}
+
+function savedPurchasesOf(w){
+  // cache only while the saved text is unchanged
+  const raw = w.completionExtras||'';
+  const c = _purSavedCache.get(w);
+  if(c && c.raw === raw) return c.val;
+  const val = _savedPurchasesOf(w); _purSavedCache.set(w, {raw, val}); return val;
+}
+function _savedPurchasesOf(w){
+  let ex = {};
+  try { ex = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+  const p = (ex && typeof ex.purchases === 'object' && ex.purchases) ? ex.purchases : {};
+  return {extras: ex, purchases: p};
+}
+
+// Custom ("Others") vendor names already used, per category — offered as suggestions
+function customVendorNames(cat){
+  const fixed = new Set((VENDOR_CATS[cat]?.vendors||[]).map(v=>v.toLowerCase()));
+  const names = new Set();
+  (allWorks||[]).forEach(w=>{
+    if(!String(w.completionExtras||'').includes('"purchases"')) return; // quick skip
+    const {purchases} = savedPurchasesOf(w);
+    Object.values(purchases).forEach(p=>{ if(p && p.cat===cat && p.vendor && !fixed.has(String(p.vendor).toLowerCase())) names.add(String(p.vendor)); });
+  });
+  return [...names].sort((a,b)=>a.localeCompare(b));
+}
+
+function purchaseFieldsHtml(prefix, w, isDone){
+  const items = purchaseItemsOf(w);
+  if(!items.length) return '';
+  const {purchases} = savedPurchasesOf(w);
+  const today = new Date().toISOString().split('T')[0];
+  const base = 'width:100%;padding:8px 11px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.87rem;background:#fff;margin-bottom:8px;';
+  const lbl = t => `<div style="font-size:.7rem;font-weight:800;color:#6366f1;text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px;">${t}</div>`;
+  const lists = {};
+  let html = `<div style="font-weight:700;font-size:.84rem;margin:4px 0 8px;">🏪 Purchase details${isDone?' <span style="font-weight:400;font-size:.72rem;color:var(--gray);">(saved values are locked; empty ones can still be filled)</span>':''}</div>`;
+  items.forEach((it, i)=>{
+    const c = VENDOR_CATS[it.cat], sp = purchases[it.key] || {};
+    const locked = isDone && !!sp.vendor;
+    const dis = locked ? ' disabled title="Already saved — cannot be changed"' : '';
+    const isFixed = sp.vendor && c.vendors.includes(sp.vendor);
+    const selVal = !sp.vendor ? '' : (isFixed ? sp.vendor : VENDOR_OTHER);
+    if(!lists[it.cat]) lists[it.cat] = customVendorNames(it.cat);
+    html += `<div class="pur-block" data-key="${esc(it.key)}" data-cat="${esc(it.cat)}" data-vehicle="${esc(it.vehicle)}" data-locked="${locked?1:0}"
+        style="background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
+      <div style="font-weight:800;font-size:.86rem;margin-bottom:8px;">${c.icon} ${c.name}${it.vehicle?` — <span style="font-family:var(--font-num);">${esc(it.vehicle)}</span>`:''}</div>
+      ${lbl(c.who)}
+      <select class="pur-vendor" onchange="purVendorChange(this)"${dis} style="${base}">
+        <option value="">— Select —</option>
+        ${c.vendors.map(v=>`<option value="${esc(v)}"${selVal===v?' selected':''}>${esc(v)}</option>`).join('')}
+        <option value="${VENDOR_OTHER}"${selVal===VENDOR_OTHER?' selected':''}>Others (type name)…</option>
+      </select>
+      <input type="text" class="pur-other" list="purList_${esc(it.cat)}" placeholder="Type vendor name" value="${esc(selVal===VENDOR_OTHER?sp.vendor:'')}"${dis}
+        style="${base}${selVal===VENDOR_OTHER?'':'display:none;'}"/>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div>${lbl('Purchase price (₹)')}${(!canSeePrices() && sp.price!=null && sp.price!=='')
+          ? `<input type="text" class="pur-price" data-keep-price="1" value="" placeholder="Saved · owner/manager only" disabled title="Only the owner and managers can see purchase prices" style="${base}"/>`
+          : `<input type="number" min="0" class="pur-price" placeholder="₹" value="${sp.price!=null&&sp.price!==''?esc(sp.price):''}"${(locked&&sp.price!=null&&sp.price!=='')?dis:''} style="${base}"/>`}</div>
+        <div>${lbl('Purchase date')}<input type="date" class="pur-date" value="${esc(sp.date||today)}"${(locked&&sp.date)?dis:''} style="${base}"/></div>
+      </div>
+      ${it.charged>0?`<div style="font-size:.72rem;color:var(--gray);">Charged to client for this item: <strong>${inr(it.charged)}</strong></div>`:''}
+    </div>`;
+  });
+  html += Object.entries(lists).map(([cat,names])=>`<datalist id="purList_${esc(cat)}">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`).join('');
+  return html;
+}
+
+function purVendorChange(sel){
+  const other = sel.closest('.pur-block')?.querySelector('.pur-other');
+  if(!other) return;
+  other.style.display = sel.value===VENDOR_OTHER ? '' : 'none';
+  if(sel.value===VENDOR_OTHER) other.focus();
+}
+
+// Reads the Add Details purchase blocks. Returns {purchases, error}
+function readPurchaseFields(rootId){
+  const root = document.getElementById(rootId);
+  const out = {}; let error = '';
+  if(!root) return {purchases: out, error};
+  root.querySelectorAll('.pur-block').forEach(b=>{
+    const sel = b.querySelector('.pur-vendor').value;
+    const other = (b.querySelector('.pur-other').value||'').trim().replace(/\s+/g,' ');
+    const vendor = sel===VENDOR_OTHER ? other : sel;
+    const priceEl = b.querySelector('.pur-price');
+    const keepPrice = priceEl.dataset.keepPrice === '1';
+    const priceRaw = keepPrice ? '' : (priceEl.value||'').trim();
+    const date = b.querySelector('.pur-date').value||'';
+    if(sel===VENDOR_OTHER && !other && !error) error = 'Type the vendor name for '+VENDOR_CATS[b.dataset.cat].name;
+    if(priceRaw!=='' && (isNaN(Number(priceRaw)) || Number(priceRaw)<0) && !error) error = 'Enter a valid purchase price';
+    if(!vendor && priceRaw!=='' && !error) error = 'Select who '+VENDOR_CATS[b.dataset.cat].name+' was bought from';
+    if(!vendor) return; // nothing entered for this item
+    out[b.dataset.key] = { cat: b.dataset.cat, vehicle: b.dataset.vehicle, vendor,
+      price: keepPrice ? KEEP_PRICE : (priceRaw==='' ? '' : Number(priceRaw)), date, locked: b.dataset.locked==='1' };
+  });
+  return {purchases: out, error};
+}
+
+// Merge newly read purchases into saved ones (completed works: saved values never change)
+function mergePurchases(saved, read, isDone){
+  const merged = {...saved}; let changed = false;
+  Object.entries(read).forEach(([k, r])=>{
+    const s = saved[k] || {};
+    let n;
+    if(r.price === KEEP_PRICE) r = {...r, price: s.price};   // hidden from this user → keep the saved price
+    if(isDone && s.vendor) {
+      n = {...s};
+      if((s.price===''||s.price==null) && r.price!=='') n.price = r.price;
+      if(!s.date && r.date) n.date = r.date;
+    } else {
+      n = {cat:r.cat, vehicle:r.vehicle, vendor:r.vendor, price:r.price, date:r.date};
+    }
+    const same = s.vendor===n.vendor && String(s.price??'')===String(n.price??'') && (s.date||'')===(n.date||'');
+    if(!same) { n.by = currentUser?.name||''; n.at = Date.now(); merged[k] = n; changed = true; }
+  });
+  return {merged, changed};
+}
+
+// Every purchase record across all works (plus older insurance company entries)
+function allVendorPurchases(){
+  const rows = [];
+  (allWorks||[]).forEach(w=>{
+    const items = purchaseItemsOf(w);
+    if(!items.length) return;
+    const {extras, purchases} = savedPurchasesOf(w);
+    items.forEach(it=>{
+      let p = purchases[it.key];
+      if(!p && it.cat==='Insurance' && extras.insCompany) p = {vendor: extras.insCompany, price:'', date:'', legacy:true};
+      if(!p || !p.vendor) return;
+      rows.push({ work: w, workKey: w._key, workNum: w.workNum, client: w.ownerName||w.clientName||'',
+        cat: it.cat, vehicle: it.vehicle, vendor: String(p.vendor), price: (p.price===''||p.price==null)?null:Number(p.price),
+        date: p.date||'', charged: it.charged, policy: it.cat==='Insurance' ? (extras.insPolicy||'') : '' });
+    });
+  });
+  return rows;
+}
+
+// Works of these types whose purchase details are still missing
+function worksMissingPurchases(){
+  const out = [];
+  (allWorks||[]).forEach(w=>{
+    if(w.status==='pending_verification') return;
+    const items = purchaseItemsOf(w); if(!items.length) return;
+    const {extras, purchases} = savedPurchasesOf(w);
+    const missing = items.filter(it=>!(purchases[it.key]?.vendor) && !(it.cat==='Insurance' && extras.insCompany));
+    if(missing.length) out.push({w, missing});
+  });
+  return out;
+}
+
+function _fmtPDate(d){ if(!d) return '—'; const p=d.split('-'); return p.length===3 ? `${p[2]}/${p[1]}/${p[0]}` : d; }
+
+let _vendorFocus = '';
+function vendorFocus(name){
+  _vendorFocus = name;
+  const s = document.getElementById('vendSearch'); if(s) s.value = '';
+  renderVendors();
+  document.getElementById('vendDetailCard')?.scrollIntoView({behavior:'smooth', block:'start'});
+}
+function vendorClearFocus(){ _vendorFocus = ''; renderVendors(); }
+
+function _vendorFiltered(){
+  const cat = document.getElementById('vendCat')?.value || '';
+  const q = (document.getElementById('vendSearch')?.value || '').trim().toLowerCase();
+  const from = document.getElementById('vendFrom')?.value || '', to = document.getElementById('vendTo')?.value || '';
+  return allVendorPurchases().filter(r=>{
+    if(cat && r.cat!==cat) return false;
+    if(from && (!r.date || r.date < from)) return false;
+    if(to && (!r.date || r.date > to)) return false;
+    if(_vendorFocus && r.vendor.toLowerCase()!==_vendorFocus.toLowerCase()) return false;
+    if(q) {
+      const hay = [r.vendor, r.vehicle, r.client, '#'+r.workNum, String(r.workNum), r.policy, VENDOR_CATS[r.cat].name].join(' ').toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  }).sort((a,b)=> (b.date||'').localeCompare(a.date||'') || (Number(b.workNum)||0)-(Number(a.workNum)||0));
+}
+
+function renderVendors(){
+  const page = document.getElementById('page-vendors'); if(!page) return;
+  if(!canSeePrices()) { page.querySelector('.card').innerHTML = '<p style="color:var(--r);font-weight:700;">Access denied.</p>'; return; }
+  const showMargin = canSeeMargin();
+  const exportBtn = page.querySelector('button[onclick="exportVendorsCSV()"]'); if(exportBtn) exportBtn.style.display = showMargin ? '' : 'none';
+  const thead = document.getElementById('vendBody')?.closest('table')?.querySelector('thead tr');
+  if(thead && thead.children.length !== (showMargin ? 9 : 8)) thead.innerHTML = '<th>Date</th><th>Vendor</th><th>Type</th><th>Work</th><th>Client</th><th>Vehicle</th><th>Bought for</th><th>Charged</th>' + (showMargin ? '<th>Margin</th>' : '');
+  const rows = _vendorFiltered();
+  const showMissing = document.getElementById('vendShowMissing')?.checked;
+
+  // Summary per vendor (+category)
+  const byV = {};
+  rows.forEach(r=>{
+    const k = r.cat+'|'+r.vendor.toLowerCase();
+    const s = byV[k] || (byV[k] = {cat:r.cat, vendor:r.vendor, count:0, spent:0, priced:0, charged:0, last:''});
+    s.count++;
+    if(r.price!=null){ s.spent += r.price; s.priced++; s.charged += r.charged||0; }
+    if(r.date && r.date > s.last) s.last = r.date;
+  });
+  const sums = Object.values(byV).sort((a,b)=>b.count-a.count || a.vendor.localeCompare(b.vendor));
+  const totSpent = rows.reduce((s,r)=>s+(r.price||0),0);
+  const pricedRows = rows.filter(r=>r.price!=null);
+  const totMargin = pricedRows.reduce((s,r)=>s+((r.charged||0)-r.price),0);
+
+  document.getElementById('vendStats').innerHTML = `
+    <div class="sc"><div class="sl">Purchases</div><div class="sv">${rows.length}</div></div>
+    <div class="sc"><div class="sl">Vendors</div><div class="sv">${sums.length}</div></div>
+    <div class="sc red"><div class="sl">Total bought for</div><div class="sv">${inr(totSpent)}</div></div>
+    ${showMargin ? `<div class="sc green"><div class="sl">Margin (charged − bought)</div><div class="sv">${inr(totMargin)}</div></div>` : ''}`;
+
+  document.getElementById('vendSummary').innerHTML = sums.length ? `<div class="ox"><table class="wt"><thead><tr>
+      <th>Vendor</th><th>Type</th><th>Bought</th><th>Total spent</th><th>Avg price</th>${showMargin?'<th>Margin</th>':''}<th>Last purchase</th></tr></thead><tbody>
+      ${sums.map(s=>`<tr style="cursor:pointer;" onclick="vendorFocus(${esc(JSON.stringify(s.vendor))})" title="See all purchases from ${esc(s.vendor)}">
+        <td style="font-weight:800;">${esc(s.vendor)}</td>
+        <td><span class="badge ${wtClasses[s.cat]||'bgr'}">${VENDOR_CATS[s.cat].icon} ${VENDOR_CATS[s.cat].name}</span></td>
+        <td style="font-weight:700;">${s.count}</td>
+        <td>${inr(s.spent)}</td>
+        <td>${s.priced?inr(Math.round(s.spent/s.priced)):'—'}</td>
+        ${showMargin?`<td style="color:${s.charged-s.spent>=0?'var(--gd)':'var(--rd)'};font-weight:700;">${s.priced?inr(s.charged-s.spent):'—'}</td>`:''}
+        <td>${_fmtPDate(s.last)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="nd">No purchases match these filters yet. Add them from a work → 📝 Add Details.</div>';
+
+  document.getElementById('vendDetailTitle').innerHTML = _vendorFocus
+    ? `🏪 Purchases from <strong>${esc(_vendorFocus)}</strong> <button class="btn btn-sm btn-gray" style="margin-left:8px;" onclick="vendorClearFocus()">✕ Show all vendors</button>`
+    : '🧾 All purchases';
+  renderLimited(document.getElementById('vendBody'), rows, r=>`<tr>
+      <td>${_fmtPDate(r.date)}</td>
+      <td style="font-weight:700;">${esc(r.vendor)}</td>
+      <td><span class="badge ${wtClasses[r.cat]||'bgr'}">${VENDOR_CATS[r.cat].icon} ${VENDOR_CATS[r.cat].name}</span>${r.policy?`<div style="font-size:.7rem;color:var(--gray);">Policy ${esc(r.policy)}</div>`:''}</td>
+      <td><span class="wnum" style="cursor:pointer;" onclick="viewWork('${r.workKey}')">#${r.workNum}</span></td>
+      <td>${esc(r.client)}</td>
+      <td style="font-family:var(--font-num);">${esc(r.vehicle||'—')}</td>
+      <td style="font-weight:700;">${r.price!=null?inr(r.price):'—'}</td>
+      <td>${r.charged?inr(r.charged):'—'}</td>
+      ${showMargin?`<td style="font-weight:700;color:${r.price!=null&&(r.charged-r.price)<0?'var(--rd)':'var(--gd)'};">${r.price!=null&&r.charged?inr(r.charged-r.price):'—'}</td>`:''}
+    </tr>`, showMargin?9:8, null, r => [dateKeyOf(r.date), r.vendor, VENDOR_CATS[r.cat].name, Number(r.workNum)||0, r.client, r.vehicle,
+      r.price, r.charged||null, (r.price!=null && r.charged) ? r.charged-r.price : null]);
+
+  // Missing details
+  const miss = worksMissingPurchases().filter(m=>{
+    const cat = document.getElementById('vendCat')?.value || '';
+    return !cat || m.missing.some(it=>it.cat===cat);
+  });
+  document.getElementById('vendMissingCount').textContent = miss.length;
+  const mc = document.getElementById('vendMissing');
+  mc.style.display = showMissing ? '' : 'none';
+  if(showMissing) mc.innerHTML = miss.length ? `<div class="ox"><table class="wt"><thead><tr><th>Work</th><th>Client</th><th>Missing</th><th>Status</th><th></th></tr></thead><tbody>
+      ${miss.slice(0,300).map(m=>`<tr><td><span class="wnum" style="cursor:pointer;" onclick="viewWork('${m.w._key}')">#${m.w.workNum}</span></td>
+        <td>${esc(m.w.ownerName||m.w.clientName)}</td>
+        <td>${m.missing.map(it=>`${VENDOR_CATS[it.cat].icon} ${VENDOR_CATS[it.cat].name}${it.vehicle?' · '+esc(it.vehicle):''}`).join('<br>')}</td>
+        <td>${esc(m.w.status==='done'?'Closed':m.w.status==='partial'?'Partial':'Open')}</td>
+        <td><button class="btn btn-sm btn-primary" onclick="openAddDetails('${m.w._key}')">📝 Add Details</button></td></tr>`).join('')}
+      </tbody></table></div>${miss.length>300?`<div class="hint">Showing 300 of ${miss.length}</div>`:''}` : '<div class="nd">🎉 Every work has its purchase details.</div>';
+}
+
+function exportVendorsCSV(){
+  if(!canSeeMargin()) { toast('Only the owner can export the vendor report','error'); return; }
+  const rows = _vendorFiltered();
+  if(!rows.length){ toast('Nothing to export','warn'); return; }
+  const cell = v => { const s = String(v==null?'':v); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
+  const lines = [['Purchase date','Vendor','Type','Work #','Client','Vehicle','Policy no','Bought for','Charged to client','Margin'].join(',')];
+  rows.forEach(r=>lines.push([_fmtPDate(r.date), r.vendor, VENDOR_CATS[r.cat].name, r.workNum, r.client, r.vehicle, r.policy,
+    r.price??'', r.charged||'', (r.price!=null&&r.charged)?r.charged-r.price:''].map(cell).join(',')));
+  const blob = new Blob(['﻿'+lines.join('\n')], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `vendor-purchases-${new Date().toISOString().split('T')[0]}.csv`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  toast('📥 Vendor report downloaded','success');
+}
+
+// Purchase details card in Work Details
+function purchaseSummaryHtml(w){
+  const items = purchaseItemsOf(w); if(!items.length) return '';
+  const {extras, purchases} = savedPurchasesOf(w);
+  const rows = items.map(it=>{
+    const p = purchases[it.key] || (it.cat==='Insurance' && extras.insCompany ? {vendor: extras.insCompany} : null);
+    const c = VENDOR_CATS[it.cat];
+    return `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 12px;background:var(--bg2);border-radius:8px;margin-bottom:5px;border:1px solid var(--grayb);font-size:.84rem;">
+      <div><strong>${c.icon} ${c.name}</strong>${it.vehicle?` · <span style="font-family:var(--font-num);">${esc(it.vehicle)}</span>`:''}<br>
+        ${p ? `<span style="color:var(--text2);">From <strong>${esc(p.vendor)}</strong>${p.date?' · '+_fmtPDate(p.date):''}</span>` : '<span style="color:var(--r);font-weight:700;">Purchase details not added yet</span>'}</div>
+      ${canSeePrices() ? `<div style="text-align:right;font-family:var(--font-num);font-weight:700;">${p&&p.price!==''&&p.price!=null?inr(p.price):'—'}
+        ${canSeeMargin()&&p&&p.price!==''&&p.price!=null&&it.charged?`<div style="font-size:.7rem;color:${it.charged-p.price>=0?'var(--gd)':'var(--rd)'};">margin ${inr(it.charged-p.price)}</div>`:''}</div>` : ''}
+    </div>`;
+  }).join('');
+  return `<div style="margin-top:16px;background:var(--surface);border:1.5px solid #e2e8f0;border-radius:12px;padding:14px 16px;">
+    <div style="font-size:.66rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">🏪 Purchase details</div>${rows}</div>`;
+}
+
+// ── Searchable "Others" work descriptions (New Work + Edit Work) ──
+let _othersCache = null;
+function pastOthersDescriptions(){
+  // allWorks is replaced on every load, so caching per array is always fresh (fast on every keystroke)
+  if(_othersCache && _othersCache.src === allWorks && _othersCache.len === (allWorks||[]).length) return _othersCache.list;
+  const seen = new Map();
+  (allWorks||[]).forEach(w=>{
+    if(w.workType!=='Others' && !String(w.vehicleWorkItems||'').includes('"Others"')) return; // quick skip
+    let items = []; try { items = JSON.parse(w.vehicleWorkItems||'[]'); } catch(e){}
+    const add = d => { d = String(d||'').trim(); if(d && !seen.has(d.toLowerCase())) seen.set(d.toLowerCase(), d); };
+    (Array.isArray(items)?items:[]).forEach(r=>{ if(r && r.workType==='Others') add(r.othersSpec||r.othersSpecify); });
+    if(w.workType==='Others') add(w.othersSpecify);
+  });
+  const list = [...seen.values()].sort((a,b)=>a.localeCompare(b));
+  _othersCache = {src: allWorks, len: (allWorks||[]).length, list};
+  return list;
+}
+function ensureOthersDatalist(){
+  let dl = document.getElementById('othersSpecList');
+  if(!dl){ dl = document.createElement('datalist'); dl.id = 'othersSpecList'; document.body.appendChild(dl); }
+  dl.innerHTML = pastOthersDescriptions().map(d=>`<option value="${esc(d)}">`).join('');
+}
+
+// ============================================================
+// SORTING
+//  • Tables: click any column header to sort by it (click again to reverse).
+//    Works on ALL rows, including those behind "Show more".
+//  • Card lists: a "Sort" dropdown above the list.
+// Choices are remembered while the app is open.
+// ============================================================
+const _MONTHS = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+// Any date shown in the app → sortable number (yyyymmdd), or null
+function dateKeyOf(v){
+  if(v==null) return null;
+  if(typeof v === 'number') return v > 1e11 ? Number(new Date(v).toISOString().slice(0,10).replace(/-/g,'')) : null;
+  const s = String(v).trim(); let m;
+  if((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return +m[1]*10000 + +m[2]*100 + +m[3];
+  if((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/))) return +m[3]*10000 + +m[2]*100 + +m[1];
+  if((m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*,?\s+(\d{4})/)) && _MONTHS[m[2].toLowerCase()]) return +m[3]*10000 + _MONTHS[m[2].toLowerCase()]*100 + +m[1];
+  return null;
+}
+// Time of day inside a cell ("11:33:01 am") → seconds, for ordering within one date
+function _timeKey(s){
+  const m = String(s).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
+  if(!m) return 0;
+  let h = +m[1]; const ap = (m[4]||'').toLowerCase();
+  if(ap==='pm' && h<12) h += 12; if(ap==='am' && h===12) h = 0;
+  return h*3600 + (+m[2])*60 + (+(m[3]||0));
+}
+function _cellValue(text){
+  const t = String(text||'').replace(/\s+/g,' ').trim();
+  if(!t || t==='—' || t==='-') return {kind:'empty'};
+  const d = dateKeyOf(t);
+  if(d) return {kind:'date', v: d*100000 + _timeKey(t)};
+  const n = t.match(/^[#₹+]?\s*(?:[↑↓]\s*)?(?:IN|OUT)?\s*[-−]?\s*₹?\s*[\d,]+(?:\.\d+)?/i);
+  if(n) { const neg = /[-−]/.test(n[0]); const num = parseFloat(n[0].replace(/[^\d.]/g,'')); if(!isNaN(num)) return {kind:'num', v: neg?-num:num}; }
+  return {kind:'text', v: t.toLowerCase()};
+}
+function _cellTextsFromHtml(html){
+  // split one rendered row into cell texts (cheap — no DOM)
+  const cells = String(html).split(/<td\b/i).slice(1);
+  return cells.map(c => c.replace(/^[^>]*>/,'').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"'));
+}
+const _textCollator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'}); // much faster than localeCompare for big lists
+function _compareVals(a, b, dir){
+  // empty always last; dates/numbers before text
+  const rank = {date:0, num:0, text:1, empty:2};
+  if(a.kind==='empty' || b.kind==='empty') return rank[a.kind]-rank[b.kind];
+  if(rank[a.kind] !== rank[b.kind]) return rank[a.kind]-rank[b.kind];
+  const r = (a.kind==='text') ? _textCollator.compare(a.v, b.v) : (a.v - b.v);
+  return dir==='asc' ? r : -r;
+}
+const _tableSort = {}; // key -> {col, dir}
+function _tableKey(tbody){
+  if(tbody.id) return tbody.id;
+  const pg = tbody.closest('.page'); const tables = pg ? [...pg.querySelectorAll('table')] : [];
+  return (pg?pg.id:'x') + ':' + tables.indexOf(tbody.closest('table'));
+}
+function _isSortableHeader(th){
+  const t = th.textContent.trim().toLowerCase();
+  return t && !/^(action|actions|files|)$/.test(t) && !th.hasAttribute('data-nosort');
+}
+// Sort the data behind a "Show more" list (all rows, not only drawn ones)
+function _keyVal(x){
+  if(x==null || x==='' || (typeof x==='number' && isNaN(x))) return {kind:'empty'};
+  if(typeof x==='number') return {kind:'num', v:x};
+  return {kind:'text', v:String(x).toLowerCase()};
+}
+function _sortLimitedItems(st, col, dir){
+  const keyed = st.sortKeys
+    ? st.items.map((it, i) => { let ks; try { ks = st.sortKeys(it); } catch(e) { ks = []; } return {it, i, v: _keyVal(ks[col])}; })
+    : st.items.map((it, i) => ({it, i, v: _cellValue(_cellTextsFromHtml(st.rowFn(it, i))[col])}));
+  keyed.sort((x, y) => _compareVals(x.v, y.v, dir) || x.i - y.i);
+  st.items = keyed.map(k => k.it);
+}
+function _sortDomRows(tbody, col, dir){
+  const rows = [...tbody.children].filter(tr => tr.tagName==='TR' && !tr.classList.contains('show-more-row') && tr.children.length > 1);
+  if(rows.length < 2) return;
+  const keyed = rows.map((tr, i) => ({tr, i, v: _cellValue(tr.children[col]?.innerText)}));
+  keyed.sort((x, y) => _compareVals(x.v, y.v, dir) || x.i - y.i);
+  if(keyed.every((k, i) => k.tr === rows[i])) return; // already in order (avoids re-sorting loops)
+  const tail = [...tbody.children].filter(tr => !rows.includes(tr));
+  keyed.forEach(k => tbody.appendChild(k.tr));
+  tail.forEach(tr => tbody.appendChild(tr));
+}
+function _markHeaders(table, col, dir){
+  table.querySelectorAll('thead th').forEach((th, i) => {
+    th.querySelector('.th-sort')?.remove();
+    if(!_isSortableHeader(th)) return;
+    th.style.cursor = 'pointer'; th.title = 'Click to sort';
+    const s = document.createElement('span'); s.className = 'th-sort';
+    s.textContent = i===col ? (dir==='asc' ? ' ▲' : ' ▼') : ' ⇅';
+    s.style.cssText = i===col ? 'color:var(--p);' : 'opacity:.35;font-size:.8em;';
+    th.appendChild(s);
+  });
+}
+function applyTableSort(tbody){
+  const st = _tableSort[_tableKey(tbody)]; if(!st) return;
+  if(!_limitedLists[tbody.id]) _sortDomRows(tbody, st.col, st.dir);
+  _markHeaders(tbody.closest('table'), st.col, st.dir);
+}
+document.addEventListener('click', e => {
+  const th = e.target.closest && e.target.closest('table thead th');
+  if(!th || !th.closest('.page') || !_isSortableHeader(th) || e.target.closest('button,input,select,a')) return;
+  const table = th.closest('table'), tbody = table.querySelector('tbody'); if(!tbody) return;
+  const col = [...th.parentElement.children].indexOf(th);
+  const key = _tableKey(tbody), prev = _tableSort[key];
+  // first click: dates & amounts newest/highest first, text A→Z
+  let dir;
+  if(prev && prev.col === col) dir = prev.dir==='asc' ? 'desc' : 'asc';
+  else {
+    const limSt = _limitedLists[tbody.id];
+    const vals = (limSt && limSt.sortKeys)
+      ? limSt.items.slice(0,40).map(it=>{ try { return _keyVal(limSt.sortKeys(it)[col]); } catch(e) { return {kind:'empty'}; } }).filter(v=>v.kind!=='empty')
+      : [...tbody.querySelectorAll('tr:not(.show-more-row)')].slice(0,40).map(tr=>_cellValue(tr.children[col]?.innerText)).filter(v=>v.kind!=='empty');
+    dir = (vals[0] && vals[0].kind==='text') ? 'asc' : 'desc';
+    // already showing in that order (e.g. newest first by default)? then the click flips it
+    const inOrder = vals.length > 1 && vals.every((v,i)=>!i || _compareVals(vals[i-1], v, dir) <= 0);
+    if(inOrder) dir = dir==='asc' ? 'desc' : 'asc';
+  }
+  _tableSort[key] = {col, dir};
+  const lim = _limitedLists[tbody.id];
+  if(lim) { _sortLimitedItems(lim, col, dir); tbody.innerHTML=''; lim.shown=0; _appendLimited(tbody, lim, LIST_FIRST); }
+  else _sortDomRows(tbody, col, dir);
+  _markHeaders(table, col, dir);
+});
+// Keep the chosen sort when a table is re-drawn (filters, search, refresh)
+const _sortObserver = new MutationObserver(muts => {
+  const seen = new Set();
+  muts.forEach(m => { const tb = m.target.closest ? (m.target.tagName==='TBODY' ? m.target : m.target.closest('tbody')) : null; if(tb) seen.add(tb);
+    m.addedNodes && m.addedNodes.forEach(n => { if(n.querySelectorAll) n.querySelectorAll('tbody').forEach(t => seen.add(t)); }); });
+  seen.forEach(tb => { if(tb.closest('.page') && !tb.dataset.sorting) { tb.dataset.sorting='1'; try { applyTableSort(tb); } finally { delete tb.dataset.sorting; } } });
+  // show the ⇅ hint on headers of visible tables
+  document.querySelectorAll('.page.active table thead tr').forEach(tr => {
+    if(tr.dataset.sortHint) return; tr.dataset.sortHint = '1';
+    [...tr.children].forEach(th => { if(_isSortableHeader(th) && !th.querySelector('.th-sort')) { th.style.cursor='pointer'; th.title='Click to sort';
+      const s=document.createElement('span'); s.className='th-sort'; s.textContent=' ⇅'; s.style.cssText='opacity:.35;font-size:.8em;'; th.appendChild(s); } });
+  });
+});
+(function startSortObserver(){
+  const go = () => { const c = document.getElementById('content') || document.body; _sortObserver.observe(c, {childList:true, subtree:true}); };
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+
+// ── Card lists: Sort dropdown ──
+const _cardSort = {};
+const CARD_SORT_LABELS = {
+  newest:'📅 Newest first', oldest:'📅 Oldest first', dueSoon:'⏰ Due soonest first', dueLate:'⏰ Due latest first',
+  amtDesc:'💰 Amount: high → low', amtAsc:'💰 Amount: low → high', nameAsc:'🔤 Name A → Z', nameDesc:'🔤 Name Z → A',
+  numDesc:'# Work no.: high → low', numAsc:'# Work no.: low → high'
+};
+// getters: {date, due, amount, name, num} — each a function(item) → value. First option = default.
+function sortCardList(containerId, list, getters, order){
+  const el = document.getElementById(containerId); if(!el) return list;
+  const avail = (order || Object.keys(CARD_SORT_LABELS)).filter(k =>
+    ({newest:'date',oldest:'date',dueSoon:'due',dueLate:'due',amtDesc:'amount',amtAsc:'amount',nameAsc:'name',nameDesc:'name',numDesc:'num',numAsc:'num'})[k] in getters);
+  let mode = _cardSort[containerId];
+  if(!avail.includes(mode)) mode = avail[0];
+  let bar = document.getElementById('sortbar_'+containerId);
+  if(!bar) {
+    bar = document.createElement('div'); bar.id = 'sortbar_'+containerId;
+    bar.style.cssText = 'display:flex;justify-content:flex-end;align-items:center;gap:6px;margin:0 0 10px;font-size:.8rem;color:var(--gray);';
+    bar.innerHTML = `<span>Sort:</span><select style="padding:6px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.82rem;background:#fff;"></select>`;
+    el.parentNode.insertBefore(bar, el);
+    bar.querySelector('select').addEventListener('change', ev => { _cardSort[containerId] = ev.target.value; const pg = el.closest('.page'); const id = pg && pg.id.replace('page-',''); const r = id && ({allInquiry: renderAllInquiry, rejectedWorks: renderRejectedWorks})[id]; if(r) r(); else if(id) showPage(id); });
+  }
+  const sel = bar.querySelector('select');
+  sel.innerHTML = avail.map(k => `<option value="${k}"${k===mode?' selected':''}>${CARD_SORT_LABELS[k]}</option>`).join('');
+  const g = getters, txt = v => String(v||'').toLowerCase(), num = v => Number(v)||0;
+  const dk = v => { if(v==null||v==='') return null; if(typeof v==='number') return v; const d = dateKeyOf(v); return d==null ? null : d; };
+  const byNull = (a, b, f) => { const x=f(a), y=f(b); if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1; return x-y; };
+  const cmp = {
+    newest: (a,b)=>byNull(b,a,x=>dk(g.date(x))) || 0, oldest: (a,b)=>byNull(a,b,x=>dk(g.date(x))),
+    dueSoon:(a,b)=>byNull(a,b,x=>dk(g.due(x))),       dueLate:(a,b)=>byNull(b,a,x=>dk(g.due(x))),
+    amtDesc:(a,b)=>num(g.amount(b))-num(g.amount(a)),  amtAsc:(a,b)=>num(g.amount(a))-num(g.amount(b)),
+    nameAsc:(a,b)=>txt(g.name(a)).localeCompare(txt(g.name(b))), nameDesc:(a,b)=>txt(g.name(b)).localeCompare(txt(g.name(a))),
+    numDesc:(a,b)=>num(g.num(b))-num(g.num(a)),        numAsc:(a,b)=>num(g.num(a))-num(g.num(b))
+  }[mode];
+  // "newest" puts undated items last
+  const fixNull = (mode==='newest') ? (a,b)=>{ const x=dk(g.date(a)), y=dk(g.date(b)); if(x==null&&y!=null) return 1; if(y==null&&x!=null) return -1; return (y||0)-(x||0); } : cmp;
+  return list.map((it,i)=>({it,i})).sort((a,b)=> (fixNull(a.it,b.it) || a.i-b.i)).map(x=>x.it);
+}
+// Work date → timestamp-like number (work date first, then time added)
+function workDateKey(w){ const d = dateKeyOf(w.date) || dateKeyOf(Number(w.timestamp)||null); return d ? d*1e5 + _timeKey(w.time||'') : null; }
+
+// ============================================================
+// MANUAL DUE / EXCESS ENTRIES — balance updates with history
+//  • amount > 0 → client owes us (due)      • amount < 0 → client paid extra (excess, we hold it)
+//  • every balance update is a real ledger entry linked by receipt_urls.manual_due_id,
+//    so Cash in Hand / bank balances stay correct and the history can't drift.
+// ============================================================
+function manualDueType(m){ return (Number(m.amount)||0) < 0 ? 'excess' : 'due'; }
+let _mdUpdCache = null;
+function _manualUpdatesMap(){
+  if(_mdUpdCache && _mdUpdCache.src === allLedger && _mdUpdCache.len === (allLedger||[]).length) return _mdUpdCache.map;
+  const map = new Map();
+  (allLedger||[]).forEach(l=>{
+    const raw = l.receiptUrls||''; if(!raw.includes('manual_due_id')) return;
+    let meta = {}; try { meta = JSON.parse(raw)||{}; } catch(e){ return; }
+    if(!meta.manual_due_id) return;
+    const a = map.get(meta.manual_due_id) || []; a.push({l, meta}); map.set(meta.manual_due_id, a);
+  });
+  _mdUpdCache = {src: allLedger, len: (allLedger||[]).length, map};
+  return map;
+}
+function manualDueUpdates(m){
+  return (_manualUpdatesMap().get(m._key)||[]).slice()
+    .sort((a,b)=> (dateKeyOf(b.l.date)||0)-(dateKeyOf(a.l.date)||0) || (Number(b.l.timestamp)||0)-(Number(a.l.timestamp)||0));
+}
+function manualDueOriginal(m){ return Math.abs(Number(m.amount)||0); }
+function manualDueBalance(m){
+  const used = manualDueUpdates(m).reduce((s,u)=>s+(Number(u.l.amount)||0),0);
+  return Math.max(0, manualDueOriginal(m) - used);
+}
+
+let _mdShowSettled = false;
+const _mdOpenHist = new Set();
+function renderManualEntriesSection(searchRaw){
+  const box = document.getElementById('manualEntriesSection'); if(!box) return;
+  let list = (allManualDues||[]).filter(m=>{
+    if(!searchRaw) return true;
+    return (m.name||'').toLowerCase().includes(searchRaw) || (m.phone||'').includes(searchRaw) || (m.clientId||'').toLowerCase().includes(searchRaw) || (m.note||'').toLowerCase().includes(searchRaw);
+  });
+  if(!list.length){ box.innerHTML=''; return; }
+  const withBal = list.map(m=>({m, bal: manualDueBalance(m), type: manualDueType(m)}));
+  const settledCount = withBal.filter(x=>x.bal<=0).length;
+  let rows = withBal.filter(x=> _mdShowSettled || x.bal>0);
+  const totDue = withBal.filter(x=>x.type==='due').reduce((s,x)=>s+x.bal,0);
+  const totEx  = withBal.filter(x=>x.type==='excess').reduce((s,x)=>s+x.bal,0);
+  const canDel = currentUser && ['owner','creator','manager'].includes(currentUser.role);
+  box.innerHTML = `<div class="card" style="margin-top:18px;">
+    <div class="sh" style="flex-wrap:wrap;gap:8px;">
+      <div class="card-title" style="margin:0;">📒 Manual entries <span style="font-weight:400;font-size:.78rem;color:var(--gray);">— old dues & client excess</span></div>
+      <div style="font-size:.8rem;display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+        <span style="color:var(--r);font-weight:700;">Clients owe: ${inr(totDue)}</span>
+        <span style="color:var(--g);font-weight:700;">Excess we hold: ${inr(totEx)}</span>
+        ${settledCount?`<label style="cursor:pointer;color:var(--gray);"><input type="checkbox" ${_mdShowSettled?'checked':''} onchange="_mdShowSettled=this.checked;renderDues()"/> Show settled (${settledCount})</label>`:''}
+      </div>
+    </div>
+    <div id="manualEntriesList"></div>
+  </div>`;
+  rows = sortCardList('manualEntriesList', rows, {
+    date: x => (dateKeyOf(x.m.date)||dateKeyOf(Number(x.m.timestamp)||null)||0)*1e5,
+    amount: x => x.bal, name: x => x.m.name }, ['newest','oldest','amtDesc','amtAsc','nameAsc','nameDesc']);
+  document.getElementById('manualEntriesList').innerHTML = rows.length ? rows.map(({m,bal,type})=>{
+      const ups = manualDueUpdates(m), orig = manualDueOriginal(m), open = _mdOpenHist.has(m._key);
+      const isEx = type==='excess';
+      return `<div style="border:1.5px solid ${isEx?'#bbf7d0':'#fecaca'};background:${bal<=0?'#fafafa':(isEx?'#f0fdf4':'#fff5f5')};border-radius:10px;padding:12px 14px;margin-top:10px;${bal<=0?'opacity:.75;':''}">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start;">
+          <div style="min-width:0;">
+            <div style="font-weight:800;">${esc(m.name||'—')} ${m.clientId?`<span class="badge bb" style="font-size:.66rem;">${esc(m.clientId)}</span>`:''}
+              <span class="badge ${isEx?'bg':'br'}" style="font-size:.66rem;">${isEx?'💚 Excess — client paid extra':'⚠️ Due — client owes us'}</span>
+              ${bal<=0?'<span class="badge bgr" style="font-size:.66rem;">✅ Settled</span>':''}</div>
+            <div style="font-size:.78rem;color:var(--gray);margin-top:3px;">📱 ${esc(m.phone||'—')} · 📅 ${esc(m.date||'—')}${m.note?' · '+esc(m.note):''}${m.addedBy?' · by '+esc(m.addedBy):''}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:.66rem;font-weight:700;color:var(--text3);text-transform:uppercase;">${isEx?'Excess left':'Balance due'}</div>
+            <div style="font-size:1.15rem;font-weight:800;font-family:var(--font-num);color:${isEx?'var(--g)':'var(--r)'};">${inr(bal)}</div>
+            ${ups.length?`<div style="font-size:.7rem;color:var(--gray);">of ${inr(orig)}</div>`:''}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
+          ${bal>0?`<button class="btn btn-sm ${isEx?'btn-success':'btn-primary'}" onclick="openMdUpdate('${m._key}')">${isEx?'🧾 Record amount spent':'💰 Record payment received'}</button>`:''}
+          <button class="btn btn-sm btn-outline" onclick="mdToggleHist('${m._key}')">🕘 History (${ups.length})</button>
+          ${canDel?`<button class="btn btn-sm btn-outline" style="color:var(--r);" onclick="deleteManualDue('${m._key}')">🗑️</button>`:''}
+        </div>
+        ${open ? `<div style="margin-top:10px;border-top:1px dashed var(--grayb);padding-top:8px;">
+          ${ups.length ? `<div class="ox"><table class="wt"><thead><tr><th>Date</th><th>${isEx?'Spent':'Received'}</th><th>${isEx?'Spent on':'Note'}</th><th>Mode</th><th>By</th></tr></thead><tbody>
+            ${ups.map(u=>`<tr><td>${esc(u.l.date||'—')}</td><td style="font-weight:700;">${inr(u.l.amount||0)}</td><td>${esc(u.meta.purpose||'—')}</td>
+              <td>${u.l.bank==='Cash'?'💵 Cash':'📱 UPI · '+esc(u.l.bank||'')}</td><td>${esc(u.l.by||'—')}</td></tr>`).join('')}
+            </tbody></table></div>
+            <div style="font-size:.74rem;color:var(--gray);margin-top:6px;">Started at ${inr(orig)} on ${esc(m.date||'—')} · ${isEx?'spent':'received'} ${inr(orig-bal)} · left ${inr(bal)}</div>`
+          : '<div class="nd" style="padding:8px;">No updates yet.</div>'}
+        </div>` : ''}
+      </div>`; }).join('') : '<div class="nd" style="padding:14px;">All manual entries are settled.</div>';
+}
+function mdToggleHist(key){ if(_mdOpenHist.has(key)) _mdOpenHist.delete(key); else _mdOpenHist.add(key); renderDues(); }
+
+let _mdUpdKey = null;
+function openMdUpdate(key){
+  const m = allManualDues.find(x=>x._key===key); if(!m) return;
+  _mdUpdKey = key;
+  const isEx = manualDueType(m)==='excess', bal = manualDueBalance(m);
+  document.getElementById('mdu_title').textContent = isEx ? '🧾 Record amount spent from excess' : '💰 Record payment received';
+  document.getElementById('mdu_info').innerHTML = `<strong>${esc(m.name)}</strong> · 📱 ${esc(m.phone||'—')}<br>
+    ${isEx?'Excess left':'Balance due'}: <strong style="color:${isEx?'var(--g)':'var(--r)'};">${inr(bal)}</strong> <span style="color:var(--gray);">(started at ${inr(manualDueOriginal(m))})</span>`;
+  document.getElementById('mdu_amount_label').textContent = isEx ? 'Amount spent (₹) *' : 'Amount received (₹) *';
+  document.getElementById('mdu_purpose_label').innerHTML = isEx ? 'Spent on (what) *' : 'Note <span style="font-weight:400;">(optional)</span>';
+  document.getElementById('mdu_purpose').placeholder = isEx ? 'e.g. RTO fee for permit renewal' : 'e.g. Paid at office';
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('mdu_amount').value = ''; document.getElementById('mdu_amount').max = bal;
+  document.getElementById('mdu_purpose').value = '';
+  document.getElementById('mdu_date').value = today; document.getElementById('mdu_date').max = today;
+  const mode = document.getElementById('mdu_mode');
+  mode.innerHTML = isEx ? '<option value="Cash">💵 Cash</option>' : '<option value="Cash">💵 Cash</option><option value="UPI">📱 UPI / Online</option>';
+  mode.value = 'Cash'; mode.disabled = isEx; mduModeChange();
+  const btn = document.getElementById('mdu_save'); btn.disabled=false; btn.dataset.busy=''; btn.textContent = '💾 Save & update balance';
+  openModal('mdUpdateModal');
+}
+function mduModeChange(){
+  document.getElementById('mdu_bank_wrap').style.display = document.getElementById('mdu_mode').value==='UPI' ? '' : 'none';
+}
+async function saveMdUpdate(){
+  const m = allManualDues.find(x=>x._key===_mdUpdKey); if(!m) return;
+  const btn = document.getElementById('mdu_save'); if(btn.dataset.busy==='1') return;
+  const isEx = manualDueType(m)==='excess', bal = manualDueBalance(m);
+  const amount = parseFloat(document.getElementById('mdu_amount').value)||0;
+  const purpose = document.getElementById('mdu_purpose').value.trim();
+  const dateVal = document.getElementById('mdu_date').value;
+  const mode = isEx ? 'Cash' : document.getElementById('mdu_mode').value;
+  const bank = mode==='UPI' ? document.getElementById('mdu_bank').value : 'Cash';
+  if(amount<=0){ toast('Enter the amount','error'); return; }
+  if(amount > bal + 0.5){ toast(`Amount is more than the ${isEx?'excess left':'balance due'} (${inr(bal)})`,'error'); return; }
+  if(isEx && !purpose){ toast('Enter what the money was spent on','error'); return; }
+  if(!dateVal){ toast('Pick the date','error'); return; }
+  if(mode==='UPI' && !bank){ toast('Select the bank for UPI','error'); return; }
+  const [y,mo,d] = dateVal.split('-').map(Number);
+  const dateStr = new Date(y, mo-1, d).toLocaleDateString('en-IN');
+  btn.dataset.busy='1'; btn.disabled=true; btn.textContent='⏳ Saving…';
+  try {
+    const {error} = await _sb.from('ledger').insert({
+      bank, type: isEx ? 'debit' : 'credit', amount,
+      date: dateStr, timestamp: Date.now(),
+      work_ref: `${isEx?'Client excess':'Old due'} — ${m.name||''}`,
+      description: isEx ? `Spent from client's excess (${m.name||''}): ${purpose}` : `Old due received from ${m.name||''}${purpose?': '+purpose:''}`,
+      by: currentUser.name, auto_entry: false,
+      receipt_urls: JSON.stringify({manual_due_id: m._key, manual_update: true, manual_type: isEx?'excess':'due', purpose, mode, client_id: m.clientId||'', phone: m.phone||''})
+    });
+    if(error) throw error;
+    closeModal('mdUpdateModal');
+    await loadAllData();
+    _mdOpenHist.add(m._key);
+    renderDues();
+    const left = manualDueBalance(allManualDues.find(x=>x._key===m._key)||m);
+    toast(`✅ Saved — ${isEx?'excess left':'balance due'}: ${inr(left)}${left<=0?' (settled)':''}`,'success');
+  } catch(e) {
+    toast('Could not save: '+e.message,'error');
+  } finally { btn.dataset.busy=''; btn.disabled=false; btn.textContent='💾 Save & update balance'; }
 }
 
 // ── Edit Work VW row helpers ──
@@ -8693,7 +9531,7 @@ const EW_WORK_TYPES = [
   {val:'RCNOC',label:'📤 RC NOC'},{val:'Permit',label:'🗺️ Permit'},
   {val:'TradeCertificate',label:'🏷️ Trade Certificate'},{val:'Challan',label:'⚖️ Challan'},
   {val:'Insurance',label:'🛡️ Insurance'},{val:'RoadTax',label:'🛣️ Road Tax'},
-  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},
+  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},
   {val:'DrivingLicense',label:'🪪 Driving License'},{val:'Others',label:'📦 Others'},{val:'DCRB',label:'📃 DCRB'},{val:'VIPNumber',label:'⭐ VIP Number'}
 ];
 
@@ -8971,7 +9809,8 @@ const EXPIRY_FIELD_KEYS = [
   ['permit-expiry','permitExpiry'],['permit-expiry-state','permitExpiry'],
   ['permit-expiry-national','permitExpiryNational'],['permit-expiry-auth','permitExpiryAuth'],
   ['dl-licno','dlLicNo'],['dl-expiry','dlExpiry'],
-  ['puc-expiry','pucExpiry'],['roadtax-expiry','roadTaxExpiry']
+  ['puc-expiry','pucExpiry'],['roadtax-expiry','roadTaxExpiry'],
+  ['vltd-imei','vltdImei'],['vltd-expiry','vltdExpiry']
 ];
 // Reads only the fields that exist on screen for this prefix
 function readExpiryFields(prefix) {
@@ -8999,6 +9838,7 @@ function expiryFieldsHtml(prefix, types, w, saved, lockFilled) {
   const needsDL        = types.includes('DrivingLicense');
   const needsPUC       = types.includes('PUC');
   const needsRoadTax   = types.includes('RoadTax');
+  const needsVLTD      = types.includes('VLTD');
 
   let permitType = '';
   try { permitType = JSON.parse(w.workExtras||'{}').permitType || ''; } catch(e){}
@@ -9009,7 +9849,7 @@ function expiryFieldsHtml(prefix, types, w, saved, lockFilled) {
     html += `<div style="background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
       <div style="font-weight:800;font-size:.88rem;color:#1e40af;margin-bottom:10px;">🛡️ Insurance Details</div>
       ${lbl('Policy No.')}${inp('ins-policy','Policy Number','insPolicy')}
-      ${lbl('Insurance Company')}${inp('ins-company','e.g. New India Assurance, HDFC Ergo','insCompany')}
+      <div style="font-size:.72rem;color:var(--gray);margin-bottom:8px;">Insurance company / agent ("via whom") is chosen in Purchase details below.</div>
       ${lbl('Expiry Date')}${dateInp('ins-expiry','Insurance Expiry Date','insExpiry')}
     </div>`;
   }
@@ -9057,6 +9897,14 @@ function expiryFieldsHtml(prefix, types, w, saved, lockFilled) {
     html += `<div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
       <div style="font-weight:800;font-size:.88rem;color:#166534;margin-bottom:10px;">🌿 PUC Certificate</div>
       ${lbl('PUC Valid Up To')}${dateInp('puc-expiry','PUC Expiry Date','pucExpiry')}
+    </div>`;
+  }
+
+  if(needsVLTD) {
+    html += `<div style="background:#f5f3ff;border:1.5px solid #ddd6fe;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
+      <div style="font-weight:800;font-size:.88rem;color:#5b21b6;margin-bottom:10px;">📡 VLTD Device</div>
+      ${lbl('Device / IMEI No.')}${inp('vltd-imei','IMEI or device number','vltdImei')}
+      ${lbl('Validity / Renewal Date')}${dateInp('vltd-expiry','VLTD validity','vltdExpiry')}
     </div>`;
   }
 
@@ -9500,8 +10348,10 @@ function renderDues() {
       clientId: m.clientId||'',
       works: [], manualEntries: [], totalDue: 0
     };
+    const _bal = manualDueBalance(m);
+    if(_bal <= 0) continue;                        // settled entries no longer count
     clientMap[key].manualEntries.push(m);
-    clientMap[key].totalDue += (m.amount||0);
+    clientMap[key].totalDue += manualDueType(m)==='excess' ? -_bal : _bal;
     if(!clientMap[key].clientId && m.clientId) clientMap[key].clientId = m.clientId;
     if(!clientMap[key].name || clientMap[key].name==='—') clientMap[key].name = m.name||'—';
     if(!clientMap[key].phone && m.phone) clientMap[key].phone = m.phone;
@@ -9509,19 +10359,27 @@ function renderDues() {
 
   let clients = Object.values(clientMap).filter(c=>c.totalDue>0);
 
-  // Calculate excess per client and subtract from totalDue
+  // Calculate excess per client and subtract from totalDue.
+  // Works with excess are found ONCE and indexed by client ID / phone / name
+  // (was: every client re-scanned every work — very slow as data grows). Same matching rules.
+  const _exByCid = new Map(), _exByPhone = new Map(), _exByName = new Map();
+  const _push = (m, k, w) => { const a = m.get(k); if(a) a.push(w); else m.set(k, [w]); };
+  for(const w of allWorks) {
+    if(w.status==='pending_verification'||w.status==='rejected') continue;
+    if(!((w.workValue||0) > 0 && (w.totalPaid||w.amount||0) > (w.workValue||0))) continue;
+    if(w.clientId) _push(_exByCid, w.clientId, w);
+    const wPhone = (w.phone||'').replace(/\D/g,''); if(wPhone) _push(_exByPhone, wPhone, w);
+    _push(_exByName, (w.ownerName||w.clientName||'').toLowerCase(), w);
+  }
   for(const c of clients) {
     const phoneClean = (c.phone||'').replace(/\D/g,'');
     // Find all this client's works with excess (paid > workValue)
-    const clientExcessWorks = allWorks.filter(w => {
-      if(w.status==='pending_verification'||w.status==='rejected') return false;
-      const wPhone = (w.phone||'').replace(/\D/g,'');
-      const matches = (c.clientId && w.clientId===c.clientId) || 
-                      (phoneClean && wPhone===phoneClean) ||
-                      ((w.ownerName||w.clientName||'').toLowerCase() === c.name.toLowerCase());
-      if(!matches) return false;
-      return (w.workValue||0) > 0 && (w.totalPaid||w.amount||0) > (w.workValue||0);
-    });
+    const _set = new Set([
+      ...(c.clientId ? (_exByCid.get(c.clientId)||[]) : []),
+      ...(phoneClean ? (_exByPhone.get(phoneClean)||[]) : []),
+      ...(_exByName.get((c.name||'').toLowerCase())||[])
+    ]);
+    const clientExcessWorks = [..._set];
     const excess = clientExcessWorks.reduce((s,w) => s + Math.max(0, (w.totalPaid||w.amount||0) - (w.workValue||0)), 0);
     c.excess = excess;
     c.grossDue = c.totalDue;
@@ -9540,8 +10398,10 @@ function renderDues() {
     );
   }
 
-  // Sort by total due desc
-  clients.sort((a,b)=>b.totalDue - a.totalDue);
+  // Newest first by default (latest work / entry date); other orders in the Sort menu
+  clients = sortCardList('duesClientList', clients, {
+    date: c => { const ks = [...(c.works||[]).map(workDateKey), ...(c.manualEntries||[]).map(m=>{ const d=dateKeyOf(m.date)||dateKeyOf(Number(m.timestamp)||null); return d?d*1e5:null; })].filter(Boolean); return ks.length ? Math.max(...ks) : null; },
+    amount: c => c.totalDue, name: c => c.name }, ['newest','oldest','amtDesc','amtAsc','nameAsc','nameDesc']);
 
   // Stats
   const totalDue = clients.reduce((s,c)=>s+c.totalDue,0);
@@ -9555,6 +10415,7 @@ function renderDues() {
     <div class="sc"><div class="sl">Manual Entries</div><div class="sv">${totalManual}</div></div>
   `;
 
+  renderManualEntriesSection(searchRaw);
   const container = document.getElementById('duesClientList');
   if(!clients.length) {
     container.innerHTML=`<div class="card" style="text-align:center;padding:40px;color:var(--gray);font-size:.95rem;">🎉 No entries found${searchRaw?' matching your search':''}!</div>`;
@@ -9619,7 +10480,10 @@ function showClientDuesDetail(c) {
            (phoneClean && wPhone===phoneClean) ||
            ((w.ownerName||w.clientName||'').toLowerCase()===cname);
   });
-  _duesLedger = computeClientLedger(clientWorks, c.manualEntries||[]);
+  // Dues page only: manual dues show what is still due after balance updates
+  const _mdFresh = (c.manualEntries||[]).map(m=>{ const f = allManualDues.find(x=>x._key===m._key) || m;
+    return manualDueType(f)==='due' ? {...f, amount: manualDueBalance(f)} : f; });
+  _duesLedger = computeClientLedger(clientWorks, _mdFresh);
   _duesVehFilter = '__all';
   window._currentDuesClient = c;
   renderDuesLedger();
@@ -9629,7 +10493,9 @@ function showClientDuesDetail(c) {
 function printClientDues() { printClientStatement('dues'); }
 
 async function deleteManualDue(key) {
-  if(!confirm('Delete this manual due entry?')) return;
+  const _m = allManualDues.find(x=>x._key===key);
+  const _n = _m ? manualDueUpdates(_m).length : 0;
+  if(!confirm('Delete this manual entry?' + (_n ? `\n\nIts ${_n} balance update(s) stay in Cash in Hand / Bank Ledger, because that money really moved.` : ''))) return;
   const {error} = await _sb.from('manual_dues').delete().eq('id', key);
   if(error){toast('Error: '+error.message,'error');return;}
   toast('Manual due deleted','success');
@@ -9675,6 +10541,9 @@ async function lookupManualDueClient(phone) {
 
 function openManualDueModal() {
   ['md_phone','md_name','md_amount','md_note'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  const _today = new Date().toISOString().split('T')[0];
+  const _d = document.getElementById('md_date'); if(_d) { _d.value = _today; _d.max = _today; }
+  mdSetType('due');
   document.getElementById('md_clientId').value='';
   document.getElementById('md_clientIdField').style.display='none';
   document.getElementById('md_clientLookup').innerHTML='';
@@ -9703,10 +10572,13 @@ async function saveManualDue() {
   const name = document.getElementById('md_name').value.trim();
   const amount = parseFloat(document.getElementById('md_amount').value)||0;
   const note = document.getElementById('md_note').value.trim();
+  const entryType = document.getElementById('md_entryType').value==='excess' ? 'excess' : 'due';
+  const dateVal = document.getElementById('md_date')?.value || '';
   if(!phone){toast('Enter mobile number','error');return;}
   if(phone.length!==10){toast('Mobile must be 10 digits','error');return;}
   if(!name){toast('Enter client name','error');return;}
-  if(!amount){toast('Enter amount due','error');return;}
+  if(!(amount>0)){toast('Enter the amount','error');return;}
+  if(!dateVal){toast('Pick the date','error');return;}
 
   // Determine client ID
   let clientId = document.getElementById('md_clientId').value.trim();
@@ -9726,15 +10598,17 @@ async function saveManualDue() {
   }
 
   const now = new Date();
+  const [_y,_m,_d] = dateVal.split('-').map(Number);
   const {error} = await _sb.from('manual_dues').insert({
-    phone, name, amount, note,
+    // excess (client paid extra) is saved as a negative amount — was saved as a due by mistake before
+    phone, name, amount: entryType==='excess' ? -amount : amount, note,
     client_id: clientId,
-    date: now.toLocaleDateString('en-IN'),
+    date: new Date(_y, _m-1, _d).toLocaleDateString('en-IN'),
     timestamp: now.getTime(),
     added_by: currentUser.name
   });
   if(error){toast('Error: '+error.message,'error');return;}
-  toast('✅ Manual due saved under ' + clientId, 'success');
+  toast(`✅ Manual ${entryType==='excess'?'excess':'due'} saved under ${clientId}`, 'success');
   closeModal('manualDueModal');
   await loadAllData();
   renderDues();
@@ -9763,7 +10637,7 @@ function exportDuesExcel() {
     const phone = m.phone||'';
     const name = m.name||'';
     if(searchRaw && !name.toLowerCase().includes(searchRaw) && !phone.includes(searchRaw) && !(m.clientId||'').toLowerCase().includes(searchRaw)) continue;
-    rows.push({'Client ID':m.clientId||'','Name':name,'Phone':phone,'Type':'Manual Entry','Work #':'—','Work Type':'—','Vehicle':'—','Work Value':'—','Paid':'—','Amount Due':m.amount||0,'Date':fmtDateExcel(m.date||''),'Note':m.note||''});
+    rows.push({'Client ID':m.clientId||'','Name':name,'Phone':phone,'Type':(manualDueType(m)==='excess'?'Manual Excess (client paid extra)':'Manual Due'),'Work #':'—','Work Type':'—','Vehicle':'—','Work Value':'—','Paid':'—','Amount Due':(manualDueType(m)==='excess'?-manualDueBalance(m):manualDueBalance(m)),'Date':fmtDateExcel(m.date||''),'Note':m.note||''});
   }
 
   const wb = XLSX.utils.book_new();
@@ -10079,7 +10953,7 @@ function printReceipt(key) {
   let payInfo = '';
   try {
     const modes = JSON.parse(w.payModes||'[]');
-    payInfo = modes.map(m=>`${m.mode}${m.bank?' ('+m.bank+')':''}${m.employee?' — '+m.employee:''}${m.amount>0?' — '+inr(m.amount):''}`).join('<br>');
+    payInfo = modes.map(m=>`${m.mode==='Unpaid'?'Unpaid (due)':m.mode}${m.bank?' ('+m.bank+')':''}${m.employee?' — '+m.employee:''}${m.amount>0?' — '+inr(m.amount):''}`).join('<br>');
   } catch(e){ payInfo = `${w.payMode||'—'}: ${inr(w.amount||0)}`; }
 
   // Parse vehicle+work items for breakdown
@@ -10900,7 +11774,8 @@ async function renderOspHistory() {
           ${currentUser&&(currentUser.role==='manager'||currentUser.role==='owner'||currentUser.role==='creator')?'':'—'}
         </div></td>
       </tr>`;
-    }, 8);
+    }, 8, null, s => [dateKeyOf(s.date), parseInt(String(s.workRef||'').replace(/^#/,''))||null, (s.description||'').replace('RTO Inside Spend:','').trim(),
+      Number(s.amount)||0, s.spentBy||s.by||'', s.loggedBy||s.by||'', null, null]);
 }
 
 // ---- EDIT RTO INSIDE SPEND (manager and above) ----
@@ -12945,7 +13820,7 @@ const wtLabels={
   'RCNOC':'📤 RC NOC','Permit':'🗺️ Permit',
   'TradeCertificate':'🏷️ Trade Certificate','Challan':'⚖️ Challan',
   'Insurance':'🛡️ Insurance','RoadTax':'🛣️ Road Tax',
-  'PUC':'🌿 PUC','HSRP':'🔖 HSRP',
+  'PUC':'🌿 PUC','HSRP':'🔖 HSRP','VLTD':'📡 VLTD',
   'DrivingLicense':'🪪 Driving License','Others':'📦 Others','DCRB':'📃 DCRB','VIPNumber':'⭐ VIP Number',
   // Legacy aliases kept for backwards compat
   'Registration':'📝 Registration','Challan-Online':'📄 Challan (Online)','Challan-Court':'⚖️ Challan (Court)',
@@ -12958,7 +13833,7 @@ const wtClasses={
   'RCSurrender':'bgr','RCCancel':'bgr','Hypothecation':'bp','Fitness':'bg',
   'Alteration':'bo','Conversion':'bo','RCNOC':'by','Permit':'by',
   'TradeCertificate':'by','Challan':'bo','Insurance':'bb','RoadTax':'bb',
-  'PUC':'bg','HSRP':'bb','DrivingLicense':'bp','Others':'bgr','DCRB':'bp','VIPNumber':'bo',
+  'PUC':'bg','HSRP':'bb','VLTD':'bp','DrivingLicense':'bp','Others':'bgr','DCRB':'bp','VIPNumber':'bo',
   'Registration':'bb','Challan-Online':'bo','Challan-Court':'bo',
   'Permit-AllIndia':'by','Permit-State':'by','RoadTax-OTT':'bb','RoadTax-Quarterly':'bb'
 };
@@ -13301,7 +14176,7 @@ const wtPlainLabels={
   'Hypothecation':'Hypothecation','Fitness':'Fitness','Alteration':'Alteration',
   'Conversion':'Conversion','RCNOC':'RC NOC','Permit':'Permit',
   'TradeCertificate':'Trade Certificate','Challan':'Challan',
-  'Insurance':'Insurance','RoadTax':'Road Tax','PUC':'PUC','HSRP':'HSRP',
+  'Insurance':'Insurance','RoadTax':'Road Tax','PUC':'PUC','HSRP':'HSRP','VLTD':'VLTD',
   'DrivingLicense':'Driving License','Others':'Others','DCRB':'DCRB','VIPNumber':'VIP Number',
   'Registration':'Registration','Challan-Online':'Challan (Online)','Challan-Court':'Challan (Court)',
   'Permit-AllIndia':'Permit (All India)','Permit-State':'Permit (State)',
@@ -13334,7 +14209,7 @@ function payBadge(w){
       return modes.map(m => {
         if(m.mode==='Cash') return `<span class="badge bg" style="display:inline-block;margin-bottom:2px;">💵 Cash${m.amount>0?' · '+inr(m.amount):''}</span>`;
         if(m.mode==='UPI') return `<span class="badge bb" style="display:inline-block;margin-bottom:2px;">📱 UPI · ${esc(m.bank||'')}${m.amount>0?' · '+inr(m.amount):''}</span>`;
-        if(m.mode==='Unpaid') return `<span class="badge br" style="display:inline-block;margin-bottom:2px;">⏳ Unpaid</span>`;
+        if(m.mode==='Unpaid') return `<span class="badge br" style="display:inline-block;margin-bottom:2px;">⏳ Unpaid${m.amount>0?' · '+inr(m.amount)+' due':''}</span>`;
         if(m.mode==='ExcessPaid') return ''; // hidden — excess shown separately
         if(m.mode==='Employee') return `<span class="badge bgr" style="display:inline-block;margin-bottom:2px;">👤 ${esc(m.employee||'Employee')}</span>`;
         return `<span class="badge bgr" style="display:inline-block;margin-bottom:2px;">${esc(m.mode)}</span>`;
@@ -13522,6 +14397,9 @@ function renderFollowups() {
   else if(followupTabCurrent==='done') list = allFollowups.filter(f=>f.done);
   const el = document.getElementById('followupList');
   if(!list.length) { el.innerHTML='<div class="nd">No reminders here</div>'; return; }
+  // Reminders: due soonest first by default; other orders in the Sort menu
+  list = sortCardList('followupList', list, {due: f=>f.dueDate||f.date, date: f=>Number(f.timestamp)||f.date, name: f=>f.clientName||f.note},
+    ['dueSoon','dueLate','newest','oldest','nameAsc','nameDesc']);
   const prioColor = {high:'var(--r)',normal:'var(--p)',low:'var(--g)'};
   const prioLabel = {high:'🔴 High',normal:'🔵 Normal',low:'🟢 Low'};
   renderLimited(el, list, f=>`
@@ -13618,14 +14496,14 @@ function renderCashTracker(){
   `;
   if(!el){return;}
   if(!rows.length){el.innerHTML='<tr><td colspan="6" class="nd">No cash transactions yet. Add ledger entries for Cash account.</td></tr>';return;}
-  renderLimited(el, rows.slice().reverse(), r=>`<tr>
+  renderLimited(el, rows.map((r,i)=>({...r, _ord:i})).reverse(), r=>`<tr>
     <td style="font-size:.78rem;">${esc(r.date)}</td>
     <td><span class="badge ${r.type==='credit'?'bg':'br'}">${r.type==='credit'?'↑ IN':'↓ OUT'}</span></td>
     <td style="font-size:.82rem;">${esc(r.desc)}${r.auto?'<span class="badge bgr" style="font-size:.6rem;margin-left:4px;">auto</span>':''}</td>
     <td style="font-weight:800;color:${r.type==='credit'?'var(--g)':'var(--r)'};">${inr(r.amount)}</td>
     <td style="font-weight:800;color:${r.balance<0?'var(--r)':'#374151'};">${inr(r.balance)}</td>
     <td style="font-size:.78rem;">${esc(r.by)}</td>
-  </tr>`, 6);
+  </tr>`, 6, null, r => [r._ord, r.type, r.desc, Number(r.amount)||0, Number(r.balance)||0, r.by||'']);
 }
 
 function renderPnL() {
