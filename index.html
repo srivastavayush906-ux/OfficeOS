@@ -5117,8 +5117,8 @@ function renderDashboard() {
   const todayCount=todayWorks.length;
   const getBankBal=(bank)=>{const e=allLedger.filter(l=>l.bank===bank);const o=e.filter(x=>x.type==='opening').reduce((s,x)=>s+(x.amount||0),0);const c=e.filter(x=>x.type==='credit').reduce((s,x)=>s+(x.amount||0),0);const d=e.filter(x=>x.type==='debit').reduce((s,x)=>s+(x.amount||0),0);return o+c-d;};
   const bankList=['HDFC','SBI','Kotak'];
-  const empMap2={};allLedger.filter(l=>l.employeeName).forEach(e=>{if(!empMap2[e.employeeName])empMap2[e.employeeName]=0;empMap2[e.employeeName]+=(e.amount||0);});
-  const empTotal2=Object.values(empMap2).reduce((s,v)=>s+v,0);
+  // credits − debits per employee, same as Employee Ledger (was adding spends too)
+  const empTotal2=employeeHeldTotal();
   const pendingVerifCount=allWorks.filter(w=>w.status==='pending_verification').length;
   // Show audit notification if owner
   if(currentUser && (currentUser.role==='owner'||currentUser.role==='creator')) checkOwnerAuditNotif();
@@ -11669,17 +11669,13 @@ function renderCombinedBalance() {
   });
 
   // Employee held amounts
-  const empEntries = allLedger.filter(l=>l.employeeName);
-  const empMap = {};
-  empEntries.forEach(e=>{
-    if(!empMap[e.employeeName]) empMap[e.employeeName]=0;
-    empMap[e.employeeName] += (e.amount||0);
-  });
+  // credits − debits per employee, same as Employee Ledger (was adding spends too)
+  const empMap = employeeHeldBalances();
   let empTotal = 0;
   let empHtml = '';
   Object.entries(empMap).forEach(([name,amt])=>{
-    empTotal += amt;
-    empHtml += `<div class="sc orange"><div class="sl">👤 ${esc(name)}</div><div class="sv" style="color:#d97706;">${inr(amt)}</div></div>`;
+    if(amt > 0) empTotal += amt;
+    empHtml += `<div class="sc ${amt>=0?'orange':'red'}" style="cursor:pointer;" onclick="showPage('employeeLedger');setTimeout(()=>{const s=document.getElementById('empLedger_staff');if(s){s.value=${esc(JSON.stringify(name))};renderEmployeeLedger();}},50)" title="Open ${esc(name)}'s ledger"><div class="sl">👤 ${esc(name)}</div><div class="sv" style="color:${amt>=0?'#d97706':'var(--r)'};">${inr(Math.abs(amt))}</div>${amt<0?'<div style="font-size:.7rem;color:var(--r);">office owes them</div>':''}</div>`;
   });
 
   html += '</div>';
@@ -14301,6 +14297,46 @@ function dashLookupChassisEngine() {
 // ============================================================
 // EMPLOYEE LEDGER
 // ============================================================
+// ── One rule for "what does this employee hold" — used by Employee Ledger, Dashboard and Combined Balance ──
+function employeeLedgerEntries(empName) {
+  const empLower = String(empName||'').toLowerCase();
+  return allLedger.filter(l => {
+    // Payment entries with employee name
+    const raw = l.receiptUrls||'';
+    if(raw.includes('payment_employee')) { try { if((JSON.parse(raw)||{}).payment_employee === empName) return true; } catch(e) {} }
+    // Employee name in employee_name column
+    if((l.employeeName||'') === empName) return true;
+    // RTO spend by this employee (spentBy field from saveOspSpend)
+    if((l.spentBy||'') === empName) return true;
+    // RTO spend — check by field
+    const isRtoSpend = l.type==='debit' && (l.description||'').startsWith('RTO Inside Spend:');
+    if(isRtoSpend && (l.by||'') === empName) return true;
+    // Salary for this employee
+    if((l.description||'').toLowerCase().includes('salary') && (l.description||'').toLowerCase().includes(empLower)) return true;
+    return false;
+  });
+}
+// Net (credits − debits) per employee who holds office money — exactly the Employee Ledger's "Net Balance"
+let _empBalCache = null;
+function employeeHeldBalances() {
+  if(_empBalCache && _empBalCache.src === allLedger && _empBalCache.len === allLedger.length) return _empBalCache.map;
+  const names = new Set();
+  allLedger.forEach(l => {
+    if(l.employeeName) names.add(l.employeeName);
+    const raw = l.receiptUrls||'';
+    if(raw.includes('payment_employee')) { try { const m = JSON.parse(raw)||{}; if(m.payment_employee) names.add(m.payment_employee); } catch(e) {} }
+  });
+  const map = {};
+  names.forEach(n => {
+    const net = employeeLedgerEntries(n).reduce((s,l)=> s + (l.type==='credit' ? (l.amount||0) : l.type==='debit' ? -(l.amount||0) : 0), 0);
+    if(Math.abs(net) > 0.001) map[n] = net;
+  });
+  _empBalCache = {src: allLedger, len: allLedger.length, map};
+  return map;
+}
+// Money employees are holding (an employee in minus is owed by the office — not "held")
+function employeeHeldTotal() { return Object.values(employeeHeldBalances()).reduce((s,v)=>s+(v>0?v:0),0); }
+
 function populateEmpLedgerStaff() {
   const sel = document.getElementById('empLedger_staff');
   if(!sel) return;
@@ -14373,24 +14409,8 @@ function renderEmployeeLedger() {
     return;
   }
 
-  // Gather all ledger entries for this employee:
-  const entries = allLedger.filter(l => {
-    const empLower = empName.toLowerCase();
-    let meta = {};
-    try { meta = JSON.parse(l.receiptUrls||'{}'); } catch(e) {}
-    // Payment entries with employee name
-    if(meta.payment_employee === empName) return true;
-    // Employee name in employee_name column
-    if((l.employeeName||'') === empName) return true;
-    // RTO spend by this employee (spentBy field from saveOspSpend)
-    if((l.spentBy||'') === empName) return true;
-    // RTO spend — check by field
-    const isRtoSpend = l.type==='debit' && (l.description||'').startsWith('RTO Inside Spend:');
-    if(isRtoSpend && (l.by||'') === empName) return true;
-    // Salary for this employee
-    if((l.description||'').toLowerCase().includes('salary') && (l.description||'').toLowerCase().includes(empLower)) return true;
-    return false;
-  });
+  // Gather all ledger entries for this employee (same rule used by Dashboard & Combined Balance)
+  const entries = employeeLedgerEntries(empName);
 
   // Apply search filter
   let filtered = entries;
