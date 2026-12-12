@@ -761,6 +761,14 @@ input[type="number"], input[type="tel"] {
    the slip could open *behind* the modal that triggered it — making Save look dead for
    managers. Keep it above every other modal. */
 #permSlipModal { z-index: 700; }
+.dmy-wrap { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
+.field .dmy-wrap, .dmy-wrap.full { display: flex; width: 100%; }
+.dmy-wrap .dmy-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: none; background: transparent;
+  cursor: pointer; font-size: .95rem; padding: 2px 4px; line-height: 1; opacity: .75; }
+.dmy-wrap .dmy-btn:hover { opacity: 1; }
+.dmy-wrap .dmy-btn:disabled { cursor: default; opacity: .35; }
+.dmy-wrap .dmy-native { position: absolute; left: 0; bottom: 0; width: 100% !important; height: 0 !important; padding: 0 !important;
+  border: 0 !important; opacity: 0; pointer-events: none; margin: 0 !important; }
 .veh-sold-row td { background: #fbf7f7; }
 .veh-sold-wm { position:absolute; left:0; top:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center;
   pointer-events:none; font-weight:900; font-size:2.6rem; letter-spacing:12px; white-space:nowrap; overflow:hidden;
@@ -9530,6 +9538,100 @@ async function saveMdUpdate(){
   } finally { btn.dataset.busy=''; btn.disabled=false; btn.textContent='💾 Save & update balance'; }
 }
 
+// ============================================================
+// DD/MM/YYYY DATE BOXES (Indian format) everywhere
+// The browser's own date box shows MM/DD on devices set to US English. Every
+// <input type="date"> gets a DD/MM/YYYY text box in front of it (with a 📅 picker
+// button); the original stays hidden behind it, so all existing code keeps reading
+// and setting .value exactly as before (YYYY-MM-DD, never ambiguous).
+// ============================================================
+(function(){
+  const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const isoToDmy = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v||''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  function dmyToIso(t){
+    t = String(t||'').trim(); if(!t) return '';
+    const m = t.match(/^(\d{1,2})[\/\-. ](\d{1,2})[\/\-. ](\d{2}|\d{4})$/) || t.match(/^(\d{2})(\d{2})(\d{4})$/);
+    if(!m) return null;
+    let d = +m[1], mo = +m[2], y = +m[3]; if(y < 100) y += 2000;
+    const dt = new Date(y, mo-1, d);
+    if(dt.getFullYear()!==y || dt.getMonth()!==mo-1 || dt.getDate()!==d) return null;
+    return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  }
+  window.dmyToIso = dmyToIso; window.isoToDmy = isoToDmy;
+
+  function enhance(inp){
+    if(inp.dataset.dmy || inp.type !== 'date') return;
+    inp.dataset.dmy = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'dmy-wrap';
+    // the wrapper takes the original box's place in the layout
+    ['flex','width','minWidth','maxWidth','marginTop','marginBottom','marginLeft','marginRight'].forEach(k=>{ if(inp.style[k]) wrap.style[k] = inp.style[k]; });
+    const txt = document.createElement('input');
+    txt.type = 'text'; txt.className = 'dmy-text'; txt.placeholder = 'DD/MM/YYYY'; txt.maxLength = 10;
+    txt.setAttribute('inputmode','numeric'); txt.setAttribute('autocomplete','off');
+    txt.style.cssText = inp.style.cssText;
+    txt.style.margin = '0'; txt.style.width = '100%'; txt.style.minWidth = '0'; txt.style.flex = '1'; txt.style.paddingRight = '34px';
+    if(inp.title) txt.title = inp.title;
+    if(inp.hasAttribute('tabindex')) txt.setAttribute('tabindex', inp.getAttribute('tabindex'));
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'dmy-btn'; btn.textContent = '📅'; btn.tabIndex = -1; btn.title = 'Pick a date';
+    inp.parentNode.insertBefore(wrap, inp);
+    wrap.appendChild(txt); wrap.appendChild(btn); wrap.appendChild(inp);
+    inp.classList.add('dmy-native'); inp.tabIndex = -1;
+
+    const sync = () => { txt.value = isoToDmy(desc.get.call(inp)); txt.disabled = inp.disabled; btn.disabled = inp.disabled; txt.style.borderColor = ''; };
+    // code that sets .value (today's date, form resets, saved values) updates the DD/MM box too
+    Object.defineProperty(inp, 'value', { configurable: true,
+      get(){ return desc.get.call(inp); },
+      set(v){ desc.set.call(inp, v); sync(); } });
+    sync();
+    new MutationObserver(sync).observe(inp, {attributes:true, attributeFilter:['disabled','value']});
+
+    // typed digits auto-format: 12122026 → 12/12/2026
+    txt.addEventListener('input', ()=>{
+      if(txt.value.includes('/')) return;
+      const dg = txt.value.replace(/\D/g,'').slice(0,8);
+      txt.value = dg.length>4 ? `${dg.slice(0,2)}/${dg.slice(2,4)}/${dg.slice(4)}` : dg.length>2 ? `${dg.slice(0,2)}/${dg.slice(2)}` : dg;
+    });
+    const commit = () => {
+      const iso = dmyToIso(txt.value);
+      const prev = desc.get.call(inp);
+      if(iso === null){
+        txt.style.borderColor = 'var(--r)';
+        try { toast('Enter the date as DD/MM/YYYY, e.g. 25/12/2026','warn'); } catch(e){}
+        txt.value = isoToDmy(prev); setTimeout(()=>{ txt.style.borderColor=''; }, 1500); return;
+      }
+      if(iso && inp.max && iso > inp.max){ try { toast('That date is after the latest allowed date ('+isoToDmy(inp.max)+')','warn'); } catch(e){} txt.value = isoToDmy(prev); return; }
+      if(iso && inp.min && iso < inp.min){ try { toast('That date is before the earliest allowed date ('+isoToDmy(inp.min)+')','warn'); } catch(e){} txt.value = isoToDmy(prev); return; }
+      txt.value = isoToDmy(iso);
+      if(iso !== prev){
+        desc.set.call(inp, iso);
+        inp.dispatchEvent(new Event('input', {bubbles:true}));
+        inp.dispatchEvent(new Event('change', {bubbles:true}));
+      }
+    };
+    txt.addEventListener('change', commit);
+    txt.addEventListener('keydown', e=>{ if(e.key==='Enter'){ commit(); } });
+    // picking from the calendar
+    inp.addEventListener('change', sync);
+    inp.addEventListener('input', sync);
+    btn.addEventListener('click', ()=>{ try { inp.showPicker(); } catch(e) { inp.style.pointerEvents='auto'; inp.focus(); inp.click(); inp.style.pointerEvents=''; } });
+    // keyboard navigation that focuses the original box lands in the DD/MM box
+    inp.addEventListener('focus', ()=>{ if(document.activeElement===inp) txt.focus(); });
+  }
+  function scan(root){
+    if(!root || !root.querySelectorAll) return;
+    if(root.tagName==='INPUT') { if(root.type==='date') enhance(root); return; }
+    root.querySelectorAll('input[type="date"]:not([data-dmy])').forEach(enhance);
+  }
+  const start = () => {
+    scan(document.body);
+    new MutationObserver(muts=>{ for(const m of muts) for(const n of m.addedNodes) if(n.nodeType===1) scan(n); })
+      .observe(document.body, {childList:true, subtree:true});
+  };
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+
 // ── Edit Work VW row helpers ──
 const EW_WORK_TYPES = [
   {val:'NewRegistration',label:'🆕 New Registration'},{val:'TempRegistration',label:'📋 Temp Registration'},
@@ -14434,7 +14536,7 @@ function renderFollowups() {
         <div style="font-weight:700;font-size:.93rem;${f.done?'text-decoration:line-through;color:var(--gray);':''}">${esc(f.note)}</div>
         <div style="font-size:.75rem;color:var(--gray);margin-top:3px;display:flex;gap:10px;flex-wrap:wrap;">
           <span>${prioLabel[f.priority]||'Normal'}</span>
-          ${f.dueDate?`<span>📅 Due: <strong style="color:${new Date(f.dueDate)<new Date()&&!f.done?'var(--r)':'inherit'}">${f.dueDate}</strong></span>`:''}
+          ${f.dueDate?`<span>📅 Due: <strong style="color:${new Date(f.dueDate)<new Date()&&!f.done?'var(--r)':'inherit'}">${esc(isoToDmy(f.dueDate)||f.dueDate)}</strong></span>`:''}
           ${f.workRef?`<span>🔗 Work #${esc(f.workRef)}</span>`:''}
           <span>By ${esc(f.createdBy)} · ${esc(f.date)}</span>
           ${f.done?`<span style="color:var(--g);">✅ Done by ${esc(f.doneBy)}</span>`:''}
