@@ -2196,6 +2196,17 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
           <label>Date *</label>
           <input type="date" id="md_date"/>
         </div>
+        <div class="field" id="md_mode_wrap" style="display:none;">
+          <label>Received in *</label>
+          <div style="display:flex;gap:8px;">
+            <select id="md_mode" onchange="document.getElementById('md_bank').style.display=this.value==='Bank'?'':'none'" style="flex:1;">
+              <option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank</option>
+            </select>
+            <select id="md_bank" style="flex:1;display:none;">
+              <option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option>
+            </select>
+          </div>
+        </div>
         <div class="field">
           <label>Note (optional)</label>
           <input type="text" id="md_note" placeholder="e.g. Old RC, Permit renewal 2023"/>
@@ -9432,7 +9443,7 @@ function renderManualEntriesSection(searchRaw){
             <div style="font-weight:800;">${esc(m.name||'—')} ${m.clientId?`<span class="badge bb" style="font-size:.66rem;">${esc(m.clientId)}</span>`:''}
               <span class="badge ${isEx?'bg':'br'}" style="font-size:.66rem;">${isEx?'💚 Excess — client paid extra':'⚠️ Due — client owes us'}</span>
               ${bal<=0?'<span class="badge bgr" style="font-size:.66rem;">✅ Settled</span>':''}</div>
-            <div style="font-size:.78rem;color:var(--gray);margin-top:3px;">📱 ${esc(m.phone||'—')} · 📅 ${esc(m.date||'—')}${m.note?' · '+esc(m.note):''}${m.addedBy?' · by '+esc(m.addedBy):''}</div>
+            <div style="font-size:.78rem;color:var(--gray);margin-top:3px;">📱 ${esc(m.phone||'—')} · 📅 ${esc(m.date||'—')}${m.payMode?' · '+(m.payMode==='Cash'?'💵 Cash':'🏦 '+esc(m.payMode)):''}${m.note?' · '+esc(m.note):''}${m.addedBy?' · by '+esc(m.addedBy):''}</div>
           </div>
           <div style="text-align:right;">
             <div style="font-size:.66rem;font-weight:700;color:var(--text3);text-transform:uppercase;">${isEx?'Excess left':'Balance due'}</div>
@@ -10543,6 +10554,8 @@ function openManualDueModal() {
   ['md_phone','md_name','md_amount','md_note'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
   const _today = new Date().toISOString().split('T')[0];
   const _d = document.getElementById('md_date'); if(_d) { _d.value = _today; _d.max = _today; }
+  const _mm = document.getElementById('md_mode'); if(_mm) _mm.value = 'Cash';
+  const _mb = document.getElementById('md_bank'); if(_mb) { _mb.value = ''; _mb.style.display = 'none'; }
   mdSetType('due');
   document.getElementById('md_clientId').value='';
   document.getElementById('md_clientIdField').style.display='none';
@@ -10560,10 +10573,12 @@ function mdSetType(type) {
     dueBtn.style.border='2px solid var(--r)'; dueBtn.style.background='var(--rl)'; dueBtn.style.color='var(--r)';
     exBtn.style.border='2px solid var(--grayb)'; exBtn.style.background='#fff'; exBtn.style.color='var(--gray)';
     label.textContent = 'Amount Due (₹) *';
+    const mw = document.getElementById('md_mode_wrap'); if(mw) mw.style.display='none';
   } else {
     exBtn.style.border='2px solid var(--g)'; exBtn.style.background='var(--gl)'; exBtn.style.color='var(--g)';
     dueBtn.style.border='2px solid var(--grayb)'; dueBtn.style.background='#fff'; dueBtn.style.color='var(--gray)';
     label.textContent = 'Excess Amount (₹) *';
+    const mw = document.getElementById('md_mode_wrap'); if(mw) mw.style.display='';
   }
 }
 
@@ -10579,6 +10594,9 @@ async function saveManualDue() {
   if(!name){toast('Enter client name','error');return;}
   if(!(amount>0)){toast('Enter the amount','error');return;}
   if(!dateVal){toast('Pick the date','error');return;}
+  const _modeSel = document.getElementById('md_mode')?.value || 'Cash';
+  const payMode = entryType==='excess' ? (_modeSel==='Bank' ? (document.getElementById('md_bank')?.value||'') : 'Cash') : '';
+  if(entryType==='excess' && !payMode){toast('Select the bank','error');return;}
 
   // Determine client ID
   let clientId = document.getElementById('md_clientId').value.trim();
@@ -10599,14 +10617,21 @@ async function saveManualDue() {
 
   const now = new Date();
   const [_y,_m,_d] = dateVal.split('-').map(Number);
-  const {error} = await _sb.from('manual_dues').insert({
+  const _row = {
     // excess (client paid extra) is saved as a negative amount — was saved as a due by mistake before
     phone, name, amount: entryType==='excess' ? -amount : amount, note,
     client_id: clientId,
     date: new Date(_y, _m-1, _d).toLocaleDateString('en-IN'),
     timestamp: now.getTime(),
     added_by: currentUser.name
-  });
+  };
+  if(payMode) _row.pay_mode = payMode;   // Cash or bank name (needs the pay_mode column)
+  let {error} = await _sb.from('manual_dues').insert(_row);
+  if(error && payMode && /pay_mode/i.test(error.message||'')) {
+    // column not added yet → save without it, keep the mode in the note
+    delete _row.pay_mode; _row.note = (note ? note+' · ' : '') + 'Received in: '+payMode;
+    ({error} = await _sb.from('manual_dues').insert(_row));
+  }
   if(error){toast('Error: '+error.message,'error');return;}
   toast(`✅ Manual ${entryType==='excess'?'excess':'due'} saved under ${clientId}`, 'success');
   closeModal('manualDueModal');
