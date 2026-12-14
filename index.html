@@ -2169,7 +2169,7 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
         <div class="field"><label id="mdu_purpose_label">Spent on *</label><input type="text" id="mdu_purpose"/></div>
         <div class="field"><label>Date *</label><input type="date" id="mdu_date"/></div>
         <div class="field"><label>Mode *</label><select id="mdu_mode" onchange="mduModeChange()"></select></div>
-        <div class="field" id="mdu_bank_wrap" style="display:none;"><label>Bank *</label>
+        <div class="field" id="mdu_bank_wrap" style="display:none;"><label>Which bank *</label>
           <select id="mdu_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div>
         <div style="font-size:.74rem;color:var(--gray);margin-bottom:8px;">This is also recorded in Cash in Hand / Bank Ledger, and kept in the entry's history.</div>
         <div class="md-foot">
@@ -9499,18 +9499,61 @@ function renderManualEntriesSection(searchRaw){
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
           ${bal>0?`<button class="btn btn-sm ${isEx?'btn-success':'btn-primary'}" onclick="openMdUpdate('${m._key}')">${isEx?'🧾 Record amount spent':'💰 Record payment received'}</button>`:''}
+          <button class="btn btn-sm btn-primary" onclick="viewManualEntry('${m._key}')">👁️ View</button>
           <button class="btn btn-sm btn-outline" onclick="mdToggleHist('${m._key}')">🕘 History (${ups.length})</button>
           ${canDel?`<button class="btn btn-sm btn-outline" style="color:var(--r);" onclick="deleteManualDue('${m._key}')">🗑️</button>`:''}
         </div>
         ${open ? `<div style="margin-top:10px;border-top:1px dashed var(--grayb);padding-top:8px;">
           ${ups.length ? `<div class="ox"><table class="wt"><thead><tr><th>Date</th><th>${isEx?'Spent':'Received'}</th><th>${isEx?'Spent on':'Note'}</th><th>Mode</th><th>By</th></tr></thead><tbody>
             ${ups.map(u=>`<tr><td>${esc(u.l.date||'—')}</td><td style="font-weight:700;">${inr(u.l.amount||0)}</td><td>${esc(u.meta.purpose||'—')}</td>
-              <td>${u.l.bank==='Cash'?'💵 Cash':'📱 UPI · '+esc(u.l.bank||'')}</td><td>${esc(u.l.by||'—')}</td></tr>`).join('')}
+              <td>${mdModeLabel(u)}</td><td>${esc(u.l.by||'—')}</td></tr>`).join('')}
             </tbody></table></div>
             <div style="font-size:.74rem;color:var(--gray);margin-top:6px;">Started at ${inr(orig)} on ${esc(m.date||'—')} · ${isEx?'spent':'received'} ${inr(orig-bal)} · left ${inr(bal)}</div>`
           : '<div class="nd" style="padding:8px;">No updates yet.</div>'}
         </div>` : ''}
       </div>`; }).join('') : '<div class="nd" style="padding:14px;">All manual entries are settled.</div>';
+}
+function mdModeLabel(u){
+  if((u.l.bank||'')==='Cash') return '💵 Cash';
+  return (u.meta && u.meta.mode==='UPI' ? '📱 UPI · ' : '🏦 ') + esc(u.l.bank||'');
+}
+// Full view of one manual entry (old due / client excess) with every balance update
+function viewManualEntry(key){
+  const m = allManualDues.find(x=>x._key===key); if(!m) return;
+  const isEx = manualDueType(m)==='excess', bal = manualDueBalance(m), orig = manualDueOriginal(m), ups = manualDueUpdates(m);
+  const phone = String(m.phone||'').replace(/\D/g,'');
+  const works = phone ? allWorks.filter(w=>w.status!=='rejected' && String(w.phone||'').replace(/\D/g,'')===phone) : [];
+  const workDue = works.reduce((s,w)=>s+(Number(w.remainingBalance)>0?Number(w.remainingBalance):0),0);
+  document.getElementById('workDetailTitle').textContent = isEx ? '💚 Client excess' : '⚠️ Old due';
+  document.getElementById('workDetailBody').innerHTML = `
+    <div style="background:${isEx?'#f0fdf4':'#fff5f5'};border:1.5px solid ${isEx?'#bbf7d0':'#fecaca'};border-radius:12px;padding:14px;margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div style="font-weight:800;font-size:1rem;">${esc(m.name||'—')} ${m.clientId?`<span class="badge bb" style="font-size:.66rem;">${esc(m.clientId)}</span>`:''}</div>
+          <div style="font-size:.8rem;color:var(--text2);margin-top:5px;line-height:1.7;">
+            📱 ${esc(m.phone||'—')}<br>
+            📅 Entered for ${esc(m.date||'—')}${m.addedBy?' · by '+esc(m.addedBy):''}${m.timestamp?' · saved '+new Date(Number(m.timestamp)).toLocaleDateString('en-IN'):''}<br>
+            ${isEx?'Received in: '+(m.payMode?(m.payMode==='Cash'?'💵 Cash':'🏦 '+esc(m.payMode)):'—')+'<br>':''}
+            ${m.note?'📝 '+esc(m.note):''}
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:.66rem;font-weight:700;color:var(--text3);text-transform:uppercase;">${isEx?'Excess left':'Balance due'}</div>
+          <div style="font-size:1.35rem;font-weight:800;font-family:var(--font-num);color:${isEx?'var(--g)':'var(--r)'};">${inr(bal)}</div>
+          <div style="font-size:.74rem;color:var(--gray);">started at ${inr(orig)} · ${isEx?'spent':'received'} ${inr(orig-bal)}</div>
+        </div>
+      </div>
+    </div>
+    <div style="font-weight:800;font-size:.85rem;margin-bottom:6px;">🕘 History (${ups.length})</div>
+    ${ups.length?`<div class="ox"><table class="wt"><thead><tr><th>Date</th><th>${isEx?'Spent':'Received'}</th><th>${isEx?'Spent on':'Note'}</th><th>Mode</th><th>By</th></tr></thead><tbody>
+      ${ups.map(u=>`<tr><td>${esc(u.l.date||'—')}</td><td style="font-weight:700;">${inr(u.l.amount||0)}</td><td>${esc(u.meta.purpose||'—')}</td><td>${mdModeLabel(u)}</td><td>${esc(u.l.by||'—')}</td></tr>`).join('')}
+      </tbody></table></div>`:'<div class="nd" style="padding:8px;">No updates yet.</div>'}
+    ${works.length?`<div style="font-size:.8rem;color:var(--text2);margin-top:10px;">This client also has ${works.length} work${works.length>1?'s':''} in OfficeOS${workDue>0?` with <strong style="color:var(--r);">${inr(workDue)}</strong> due on works`:''}.</div>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+      ${bal>0?`<button class="btn btn-sm ${isEx?'btn-success':'btn-primary'}" onclick="closeModal('workDetailModal');openMdUpdate('${m._key}')">${isEx?'🧾 Record amount spent':'💰 Record payment received'}</button>`:''}
+      ${phone?`<button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="window.open('https://wa.me/91${phone}','_blank')">📱 WhatsApp</button>`:''}
+    </div>`;
+  openModal('workDetailModal');
 }
 function mdToggleHist(key){ if(_mdOpenHist.has(key)) _mdOpenHist.delete(key); else _mdOpenHist.add(key); renderDues(); }
 
@@ -9530,13 +9573,13 @@ function openMdUpdate(key){
   document.getElementById('mdu_purpose').value = '';
   document.getElementById('mdu_date').value = today; document.getElementById('mdu_date').max = today;
   const mode = document.getElementById('mdu_mode');
-  mode.innerHTML = isEx ? '<option value="Cash">💵 Cash</option>' : '<option value="Cash">💵 Cash</option><option value="UPI">📱 UPI / Online</option>';
-  mode.value = 'Cash'; mode.disabled = isEx; mduModeChange();
+  mode.innerHTML = '<option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer / cheque)</option>';
+  mode.value = 'Cash'; mode.disabled = false; document.getElementById('mdu_bank').value = ''; mduModeChange();
   const btn = document.getElementById('mdu_save'); btn.disabled=false; btn.dataset.busy=''; btn.textContent = '💾 Save & update balance';
   openModal('mdUpdateModal');
 }
 function mduModeChange(){
-  document.getElementById('mdu_bank_wrap').style.display = document.getElementById('mdu_mode').value==='UPI' ? '' : 'none';
+  document.getElementById('mdu_bank_wrap').style.display = document.getElementById('mdu_mode').value==='Bank' ? '' : 'none';
 }
 async function saveMdUpdate(){
   const m = allManualDues.find(x=>x._key===_mdUpdKey); if(!m) return;
@@ -9545,13 +9588,13 @@ async function saveMdUpdate(){
   const amount = parseFloat(document.getElementById('mdu_amount').value)||0;
   const purpose = document.getElementById('mdu_purpose').value.trim();
   const dateVal = document.getElementById('mdu_date').value;
-  const mode = isEx ? 'Cash' : document.getElementById('mdu_mode').value;
-  const bank = mode==='UPI' ? document.getElementById('mdu_bank').value : 'Cash';
+  const mode = document.getElementById('mdu_mode').value==='Bank' ? 'Bank' : 'Cash';
+  const bank = mode==='Bank' ? document.getElementById('mdu_bank').value : 'Cash';
   if(amount<=0){ toast('Enter the amount','error'); return; }
   if(amount > bal + 0.5){ toast(`Amount is more than the ${isEx?'excess left':'balance due'} (${inr(bal)})`,'error'); return; }
   if(isEx && !purpose){ toast('Enter what the money was spent on','error'); return; }
   if(!dateVal){ toast('Pick the date','error'); return; }
-  if(mode==='UPI' && !bank){ toast('Select the bank for UPI','error'); return; }
+  if(mode==='Bank' && !bank){ toast('Select which bank','error'); return; }
   const [y,mo,d] = dateVal.split('-').map(Number);
   const dateStr = new Date(y, mo-1, d).toLocaleDateString('en-IN');
   btn.dataset.busy='1'; btn.disabled=true; btn.textContent='⏳ Saving…';
@@ -11220,6 +11263,7 @@ async function deleteManualDue(key) {
   if(!confirm('Delete this manual entry?' + (_n ? `\n\nIts ${_n} balance update(s) stay in Cash in Hand / Bank Ledger, because that money really moved.` : ''))) return;
   const {error} = await _sb.from('manual_dues').delete().eq('id', key);
   if(error){toast('Error: '+error.message,'error');return;}
+  if(_m) auditLog('DELETE_MANUAL_DUE', {ownerName: _m.name, phone: _m.phone, clientId: _m.clientId, type: manualDueType(_m), originalAmount: manualDueOriginal(_m), balanceLeft: manualDueBalance(_m), entryDate: _m.date, note: _m.note});
   toast('Manual due deleted','success');
   closeModal('clientDuesModal');
   await loadAllData();
@@ -13737,21 +13781,43 @@ async function resolveComplaint(id){
 // ============================================================
 // ACCESS LOG
 // ============================================================
+let _auditFilter = 'all';
 async function renderAccessLog(){
-  const {data} = await _sb.from('access_log').select('*').order('timestamp',{ascending:false});
-  const logs=(data||[]).map(r=>({...r,_key:r.id}));
-  logs.sort((a,b)=>(b.timestamp||0)-(a.timestamp||0));
+  // The audit trail is loaded on its own and in full: before, it shared one query with the
+  // login history, which only returns the newest 1,000 rows — so older deletions dropped off
+  // once enough logins piled up. Every audited action is shown now (was only 4 kinds).
+  const fetchPaged = async build => { let all = [], from = 0;
+    while(true){ const {data, error} = await build().range(from, from+999); if(error) throw error;
+      all = all.concat(data||[]); if(!data || data.length < 1000) break; from += 1000; }
+    return all; };
+  let auditRows = [], loginRows = [];
+  try {
+    [auditRows, loginRows] = await Promise.all([
+      fetchPaged(() => _sb.from('access_log').select('*').not('action','is',null).neq('action','LOGIN').order('timestamp',{ascending:false})),
+      _sb.from('access_log').select('*').or('action.is.null,action.eq.LOGIN').order('timestamp',{ascending:false}).limit(500).then(r => r.data||[])
+    ]);
+  } catch(e) { document.getElementById('accessLogBody').innerHTML = `<div style="color:var(--r);font-weight:700;">Could not load the access log: ${esc(e.message||String(e))}</div>`; return; }
+  const byTime = (a,b)=>(b.timestamp||0)-(a.timestamp||0);
+  const allAudit = auditRows.map(r=>({...r,_key:r.id})).sort(byTime);
+  const loginEntries = loginRows.map(r=>({...r,_key:r.id})).sort(byTime);
 
-  // Split: audit actions vs login entries
-  const auditEntries = logs.filter(l=>l.action && ['DELETE_WORK','EDIT_WORK','DELETE_PAYMENT','DELETE_RTO'].includes(l.action));
-  const loginEntries = logs.filter(l=>!l.action || !['DELETE_WORK','EDIT_WORK','DELETE_PAYMENT','DELETE_RTO'].includes(l.action));
-
-  const roleBadge=(role)=>role==='owner'?`<span class="badge bo">👑 Owner</span>`:role==='manager'?`<span class="badge" style="background:#e0e7ff;color:#3730a3;">🔑 Manager</span>`:`<span class="badge bb">👤 Staff</span>`;
+  const roleBadge=(role)=>role==='creator'?`<span class="badge bo">⭐ Creator</span>`:role==='owner'?`<span class="badge bo">👑 Owner</span>`:role==='manager'?`<span class="badge" style="background:#e0e7ff;color:#3730a3;">🔑 Manager</span>`:`<span class="badge bb">👤 Staff</span>`;
 
   const actionLabels = {
-    DELETE_WORK:'🗑️ Work Deleted', EDIT_WORK:'✏️ Work Edited',
-    DELETE_PAYMENT:'🗑️ Payment Deleted', DELETE_RTO:'🗑️ RTO Spend Deleted'
+    DELETE_WORK:'🗑️ Work Deleted', REJECT_WORK:'🚫 Work Rejected (removed)', EDIT_WORK:'✏️ Work Edited',
+    DELETE_PAYMENT:'🗑️ Payment Deleted', DELETE_RTO:'🗑️ RTO Spend Deleted', EDIT_RTO:'✏️ RTO Spend Edited',
+    CREATOR_DELETE_LEDGER:'🗑️ Ledger Entry Deleted', DELETE_MANUAL_DUE:'🗑️ Manual Due / Excess Deleted',
+    RECALC_PAID:'🔄 Paid Amount Recalculated', EXCEL_IMPORT:'📤 Excel Import', EXCEL_IMPORT_UNDO:'↩️ Excel Import Undone'
   };
+  const isDel = a => a.startsWith('DELETE') || a==='REJECT_WORK' || a==='CREATOR_DELETE_LEDGER' || a==='EXCEL_IMPORT_UNDO';
+  const counts = {all: allAudit.length, del: allAudit.filter(l=>isDel(l.action)).length, edit: allAudit.filter(l=>l.action.startsWith('EDIT')).length};
+  counts.other = counts.all - counts.del - counts.edit;
+  const auditEntries = _auditFilter==='del' ? allAudit.filter(l=>isDel(l.action)) : _auditFilter==='edit' ? allAudit.filter(l=>l.action.startsWith('EDIT'))
+    : _auditFilter==='other' ? allAudit.filter(l=>!isDel(l.action) && !l.action.startsWith('EDIT')) : allAudit;
+  const known = ['workNum','ownerName','clientName','vehicle','workType','workValue','description','changes','amount','bank','reason','permissionSlipUrl'];
+  const filterBar = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+    ${[['all','All'],['del','🗑️ Deletions'],['edit','✏️ Edits'],['other','Other']].map(([k,l])=>`<button class="tb ${_auditFilter===k?'active':''}" onclick="_auditFilter='${k}';renderAccessLog()">${l} (${counts[k]})</button>`).join('')}
+  </div>`;
 
   // Audit trail section
   const auditHtml = auditEntries.length === 0
@@ -13759,7 +13825,8 @@ async function renderAccessLog(){
     : `<div class="ox"><table class="wt"><thead><tr><th>Action</th><th>By</th><th>Role</th><th>Date</th><th>Time</th><th>Details</th></tr></thead><tbody>
       ${auditEntries.map(l=>{
         let det={};try{det=JSON.parse(l.details||'{}');}catch(e){}
-        const isDelete=l.action.startsWith('DELETE');
+        const isDelete=isDel(l.action);
+        const extra = Object.entries(det).filter(([k,v])=>!known.includes(k) && v!=null && v!=='' && typeof v!=='object').slice(0,6);
         return `<tr style="background:${isDelete?'#fff1f2':'#fffbeb'};">
           <td><span style="font-weight:800;color:${isDelete?'#be123c':'#b45309'};font-size:.82rem;">${actionLabels[l.action]||l.action}</span></td>
           <td><strong>${esc(l.name||'—')}</strong></td>
@@ -13773,7 +13840,8 @@ async function renderAccessLog(){
             ${det.changes?`<div style="color:#7c3aed;">Changes: ${esc(det.changes)}</div>`:''}
             ${det.amount?`<div>₹${Number(det.amount).toLocaleString('en-IN')} · ${esc(det.bank||'—')}</div>`:''}
             ${det.reason?`<div style="color:#b45309;font-weight:600;margin-top:3px;">📝 ${esc(det.reason)}</div>`:''}
-            ${det.permissionSlipUrl?`<div style="margin-top:3px;"><a href="${esc(det.permissionSlipUrl)}" target="_blank" style="color:var(--p);font-weight:700;">📎 Permission Slip</a></div>`:'<div style="color:#6b7280;font-size:.7rem;">No slip (Owner action)</div>'}
+            ${extra.length && !det.workNum ? `<div style="color:var(--gray);">${extra.map(([k,v])=>esc(k.replace(/([A-Z])/g,' $1').toLowerCase())+': '+esc(String(v).slice(0,80))).join(' · ')}</div>`:''}
+            ${det.permissionSlipUrl?`<div style="margin-top:3px;"><a href="${esc(det.permissionSlipUrl)}" target="_blank" style="color:var(--p);font-weight:700;">📎 Permission Slip</a></div>`:(['owner','creator'].includes(l.role)?'<div style="color:#6b7280;font-size:.7rem;">No slip (Owner action)</div>':'')}
           </td>
         </tr>`;
       }).join('')}
@@ -13799,8 +13867,9 @@ async function renderAccessLog(){
 
   document.getElementById('accessLogBody').innerHTML = `
     <div style="font-weight:800;font-size:.9rem;margin-bottom:8px;color:#be123c;">🔍 Audit Trail — Deletions & Edits</div>
+    ${filterBar}
     ${auditHtml}
-    <div style="font-weight:800;font-size:.9rem;margin:18px 0 8px;color:var(--p);">🔐 Login History</div>
+    <div style="font-weight:800;font-size:.9rem;margin:18px 0 8px;color:var(--p);">🔐 Login History <span style="font-weight:400;font-size:.75rem;color:var(--gray);">(latest 500)</span></div>
     ${loginHtml}`;
 }
 
