@@ -1397,6 +1397,15 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
 #offlineBanner.show { display: block; }
 @keyframes slideDown { from { transform: translateY(-100%); } to { transform: translateY(0); } }
 
+
+/* Exports & printing: creator only */
+body:not(.is-creator) [data-restrict="print-export"],
+body:not(.is-creator) [data-restrict="owner-only-btn"],
+body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
+@media print{
+  body.app-on:not(.is-creator) > *{display:none!important;}
+  body.app-on:not(.is-creator)::after{content:"Printing is only available to the creator.";display:block;padding:40px;font:700 18px sans-serif;}
+}
 </style>
 </head>
 <body>
@@ -1951,7 +1960,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
           <div class="card-title" style="margin:0;">🔍 Works Pending Verification</div>
           <div style="display:flex;gap:8px;align-items:center;">
             <div id="verificationBadgeCount" style="background:var(--o);color:#fff;border-radius:20px;padding:3px 12px;font-size:.78rem;font-weight:800;display:none;"></div>
-            <button class="btn btn-sm btn-outline" onclick="window.print()" data-restrict="print-export">🖨️ Print</button>
+            <button class="btn btn-sm btn-outline" onclick="creatorPrint()" data-restrict="print-export">🖨️ Print</button>
           </div>
         </div>
         <p style="font-size:.83rem;color:var(--gray);margin:0 0 14px;">All newly added works appear here first. Verify to move them to All Works.</p>
@@ -2010,7 +2019,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
           <div style="font-family:'Fraunces',Georgia,serif;font-size:1.15rem;font-weight:700;letter-spacing:-.3px;">⚖️ Client Balances</div>
           <div style="font-size:.78rem;opacity:.65;margin-top:2px;">Track dues, partial payments &amp; excess paid</div>
         </div>
-        <button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.25);" onclick="window.print()" data-restrict="print-export">🖨️ Print</button>
+        <button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.25);" onclick="creatorPrint()" data-restrict="print-export">🖨️ Print</button>
       </div>
       <div class="card">
         <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
@@ -2044,6 +2053,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
           <button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.25);" onclick="showManualExpiryForm()">➕ Manual Entry</button>
           <button class="btn btn-sm" style="background:#25d366;color:#fff;border:none;" onclick="bulkWAExpiryReminder()">📱 Bulk WA</button>
           <button class="btn btn-sm" style="background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2);" onclick="exportExpiryExcel()" data-restrict="print-export">📥 Export</button>
+          <button class="btn btn-sm" style="background:#fff;color:#0f1f3a;border:none;font-weight:800;" onclick="showImportModal()" data-restrict="creator-only">📤 Import Excel</button>
         </div>
       </div>
 
@@ -2086,6 +2096,8 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
           <button class="tb expiry-filter-btn" onclick="setExpiryFilter('expired',this)">Expired</button>
           <button class="tb expiry-filter-btn" onclick="setExpiryFilter('lost',this)" style="color:var(--r);">❌ Lost Clients</button>
         </div>
+        <input type="text" id="expirySearch" placeholder="🔍 Search vehicle, owner, mobile or tag…" oninput="clearTimeout(window._expSrchT);window._expSrchT=setTimeout(()=>{expirySearchQ=this.value.trim();renderExpiry();},250)" autocomplete="off" style="width:100%;padding:9px 12px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.86rem;margin-bottom:10px;background:#fff;"/>
+        <div id="expiryOldToggle" style="display:none;margin-bottom:10px;"></div>
         <div id="expiryList"></div>
       </div>
     </div>
@@ -2245,7 +2257,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
       <div class="card">
         <div class="sh"><div class="card-title" style="margin:0;">💰 Combined Balance Overview</div>
           <button class="btn btn-sm btn-outline" onclick="renderCombinedBalance()">🔄 Refresh</button>
-          <button class="btn btn-sm btn-outline" onclick="window.print()" data-restrict="print-export">🖨️ Print / Export PDF</button>
+          <button class="btn btn-sm btn-outline" onclick="creatorPrint()" data-restrict="print-export">🖨️ Print / Export PDF</button>
         </div>
         <div id="combinedBalBody"><div class="nd">Loading…</div></div>
       </div>
@@ -2461,7 +2473,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
             <input type="date" id="summaryDate" onchange="renderSummary()" style="padding:8px 12px;border:1.5px solid var(--grayb);border-radius:var(--rads);font-size:.88rem;"/>
             <button class="btn btn-sm btn-gray" onclick="shiftSummaryDate(1)">Next →</button>
             <button class="btn btn-sm btn-outline" onclick="document.getElementById('summaryDate').value=new Date().toISOString().split('T')[0];renderSummary()">Today</button>
-            <button class="btn btn-sm btn-outline" onclick="window.print()" data-restrict="print-export">🖨️ Print</button>
+            <button class="btn btn-sm btn-outline" onclick="creatorPrint()" data-restrict="print-export">🖨️ Print</button>
           </div>
         </div>
         <div id="summaryBody"></div>
@@ -2625,7 +2637,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
             <option value="9">October</option><option value="10">November</option><option value="11">December</option>
           </select>
           <select id="pnlYear" onchange="renderPnL()" style="padding:8px 12px;border:1.5px solid var(--grayb);border-radius:var(--rads);font-size:.88rem;"></select>
-          <button class="btn btn-sm btn-outline" onclick="window.print()" data-restrict="print-export">🖨️ Print</button>
+          <button class="btn btn-sm btn-outline" onclick="creatorPrint()" data-restrict="print-export">🖨️ Print</button>
         </div>
       </div>
       <div id="pnlBody"></div>
@@ -2700,7 +2712,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
       </div>
       <div style="display:flex;gap:8px;">
         <button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.25);" onclick="showPage('addInquiry')">➕ New</button>
-        <button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.25);" onclick="window.print()" data-restrict="print-export">🖨️ Print</button>
+        <button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.25);" onclick="creatorPrint()" data-restrict="print-export">🖨️ Print</button>
       </div>
     </div>
     <div class="card">
@@ -3009,6 +3021,22 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
 </div>
 
 <!-- WORK DETAIL -->
+<div class="mo" id="importModal">
+  <div class="md" style="max-width:720px;">
+    <button class="md-close" onclick="closeModal('importModal')">×</button>
+    <div class="md-title">📤 Import Expiry Register from Excel</div>
+    <div style="font-size:.8rem;color:var(--text2);margin-bottom:10px;">Pick the .xlsx file. Nothing is saved until you press <strong>Confirm</strong>. Columns used: Vehicle No, Owner Name, Mobile No, Date, Fitness, Permit 1 Year, Permit 5 Year, Insurance, Pollution, Tagging. Importing the same vehicle again updates its record instead of adding a duplicate.</div>
+    <div class="field"><label>Excel file</label><input type="file" id="impFile" accept=".xlsx,.xls,.xlsm" onchange="impFileChosen(this)"/></div>
+    <div class="field" id="impSheetWrap" style="display:none;"><label>Sheet</label><select id="impSheet" onchange="impParseSheet()"></select></div>
+    <div id="impPreview"></div>
+    <div id="impProgress"></div>
+    <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--grayb);">
+      <div style="font-weight:800;font-size:.85rem;margin-bottom:8px;">Past imports</div>
+      <div id="impBatches"></div>
+    </div>
+  </div>
+</div>
+
 <div class="mo" id="workDetailModal">
   <div class="md" style="max-width:640px;">
     <button class="md-close" onclick="closeModal('workDetailModal')">×</button>
@@ -3608,6 +3636,7 @@ const _sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // GLOBALS
 // ============================================================
 let currentUser = null;
+let allImported = [], expiryShowOld = false, expirySearchQ = ''; // Excel-register records (kept out of allWorks) · Expiry page view state
 let allWorks = [], allStaff = [], allLedger = [], allSalary = [], allFollowups = [], allCash = [], allAttendance = [];
 let currentLedgerBank = 'HDFC';
 let closingWorkId = null, editingWorkKey = null, resetStaffKey = null;
@@ -4010,6 +4039,8 @@ async function loginSuccess(deviceName) {
   document.getElementById('sidebarName').textContent = currentUser.name;
   const roleLabel = currentUser.role==='creator'?'⭐ Creator':currentUser.role==='owner'?'👑 Owner':currentUser.role==='manager'?'🔑 Manager':'👤 Staff';
   document.getElementById('sidebarRole').textContent = roleLabel;
+  document.body.classList.add('app-on');
+  document.body.classList.toggle('is-creator', currentUser.role==='creator');
   document.getElementById('ownerNav').style.display = (currentUser.role==='owner'||currentUser.role==='creator')?'block':'none';
   const verNav = document.getElementById('nav-verification');
   if(verNav) verNav.style.display = ['owner','manager','creator'].includes(currentUser.role)?'flex':'none';
@@ -4127,7 +4158,7 @@ function checkExpiryNotifications() {
   const _openDone = allExpiryItems().filter(i => i.w.status === 'done' && expiryOpen(i));
   const expiringSoon = _openDone.filter(i => { const d = expDateObj(i.date); return d >= today && d <= in7; });
   const expiringThisMonth = _openDone.filter(i => { const d = expDateObj(i.date); return d > in7 && d <= in30; });
-  const expired = _openDone.filter(i => expDateObj(i.date) < today);
+  const expired = _openDone.filter(i => expDateObj(i.date) < today && !expiredLongAgo(i));
 
   // Show toasts with delay between them
   let delay = 500;
@@ -4163,6 +4194,7 @@ function doLogout() {
     _sb.from('device_sessions').delete().eq('user_id', currentUser.uid||currentUser.id).then(()=>{}).catch(()=>{});
   }
   try { localStorage.removeItem('nl_session'); localStorage.removeItem('nl_session_expires'); } catch(e) {}
+  document.body.classList.remove('is-creator'); allImported=[];
   currentUser=null; allWorks=[];allStaff=[];allLedger=[];allSalary=[];allFollowups=[];allCash=[];allAttendance=[];
   document.getElementById('mainApp').classList.remove('show');
   document.getElementById('loginPage').classList.add('show');
@@ -4323,7 +4355,9 @@ async function _loadAllDataNow() {
     syncTable('attendance'),
     _sb.from('manual_dues').select('*').order('timestamp', {ascending:false}).then(r => r, () => ({data: []}))
   ]);
-  allWorks = wData.map(camelRow).filter(w => w.status !== 'rejected');
+  { const _wAll = wData.map(camelRow).filter(w => w.status !== 'rejected');
+    allImported = _wAll.filter(isImportedWork);
+    allWorks = allImported.length ? _wAll.filter(w => !isImportedWork(w)) : _wAll; }
   allStaff = (sData.data||[]).map(r=>({...toCamel(r),_key:r.id}));
   allLedger = lData.map(camelRow);
   // ---- Self-heal cached total_paid against the ledger (source of truth) ----
@@ -4610,8 +4644,18 @@ function dashVehicleSearch() {
   if(dashVehTab==='open') works = works.filter(w=>w.status!=='done');
   else if(dashVehTab==='closed') works = works.filter(w=>w.status==='done');
 
+  const qv = normVeh(q);
+  const impHits = qv.length>=3 ? (allImported||[]).filter(w=>normVeh(w.vehicle).includes(qv)).slice(0,20) : [];
+  const impHtml = impHits.map(w=>`<div style="background:#f5f3ff;border:1.5px solid #ddd6fe;border-radius:10px;padding:12px;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:6px;">
+        <div><span class="badge bb">📋 Excel register</span> <strong style="margin-left:6px;">${esc(w.ownerName)}</strong> <span style="font-size:.75rem;color:var(--gray);margin-left:6px;">${esc(w.phone||'no mobile')}</span></div>
+        <span style="font-family:var(--font-num);font-weight:700;">${esc(w.vehicle)}</span>
+      </div>
+      <div style="font-size:.78rem;margin-top:6px;color:var(--text2);">${workExpiryItems(w).map(i=>expiryItemLabel(i.type).replace(/^\S+\s/,'')+': '+fmtDate(isoToDmy(i.date))).join(' · ')||'No expiry dates'}</div>
+      <div style="margin-top:8px;"><button class="btn btn-sm btn-outline" onclick="viewWork('${w._key}')">View</button></div>
+    </div>`).join('');
   if(!works.length) {
-    res.innerHTML='<div class="nd">No works found for this vehicle</div>';
+    res.innerHTML = impHtml || '<div class="nd">No works found for this vehicle</div>';
     return;
   }
 
@@ -4651,7 +4695,7 @@ function dashVehicleSearch() {
         <button class="btn btn-sm btn-outline" onclick="viewWork('${w._key}')">View</button>
       </div>
     </div>`;
-  }).join('');
+  }).join('') + impHtml;
 }
 
 // ============================================================
@@ -4993,7 +5037,7 @@ function forceLogout(message) {
     localStorage.removeItem('nl_session');
     localStorage.removeItem('nl_session_expires');
   } catch(e) {}
-  currentUser = null;
+  currentUser = null; document.body.classList.remove('is-creator'); allImported=[];
   allWorks=[]; allStaff=[]; allLedger=[]; allSalary=[]; allFollowups=[]; allCash=[]; allAttendance=[];
   document.getElementById('mainApp').classList.remove('show');
   document.getElementById('loginPage').classList.add('show');
@@ -5155,7 +5199,7 @@ function renderDashboard() {
   const todayD = new Date(); todayD.setHours(0,0,0,0);
   const in7D = new Date(todayD.getTime()+7*86400000);
   const _dashExp = allExpiryItems().filter(i=>i.w.status==='done' && expiryOpen(i));
-  const expiredWorks = _dashExp.filter(i=>expDateObj(i.date)<todayD);
+  const expiredWorks = _dashExp.filter(i=>expDateObj(i.date)<todayD && !expiredLongAgo(i));
   const urgentWorks = _dashExp.filter(i=>{const d=expDateObj(i.date);return d>=todayD&&d<=in7D;});
   const expiryBanner = document.getElementById('dashExpiryBanner');
   if(expiryBanner) {
@@ -6413,7 +6457,17 @@ function applyVehicleOwnership(vehicleInput){
   const v = normVeh(vehicleInput.value);
   if(v.length < 4) return;
   const t = vehicleTransfers()[v];
-  if(!t) return;
+  if(!t){
+    const iw = importedByVehicle()[v];
+    const nEl = document.getElementById('w_name'), pEl = document.getElementById('w_phone');
+    if(iw && nEl && pEl && !nEl.value.trim() && !pEl.value.trim()){
+      if(iw.ownerName && iw.ownerName!=='—') nEl.value = iw.ownerName;
+      if(iw.phone) pEl.value = iw.phone;
+      [nEl, pEl].forEach(e=>{ e.style.borderColor='#6ee7b7'; e.title='Filled from the imported Excel register'; });
+      toast('📋 Owner filled from the Excel register — please check it','success');
+    }
+    return;
+  }
   const nameEl = document.getElementById('w_name'), phEl = document.getElementById('w_phone');
   if(!nameEl || !phEl) return;
   if(isTransferOwner(t, nameEl.value, phEl.value)) return;
@@ -6754,13 +6808,12 @@ function applyStaffRestrictions() {
   if(!currentUser) return;
   const isStaff = currentUser.role === 'staff';
   const isNotOwner = (currentUser.role !== 'owner' && currentUser.role !== 'creator');
-  document.querySelectorAll('[data-restrict="print-export"]').forEach(el => {
-    el.style.display = isStaff ? 'none' : '';
+  // Export / print / backup / import — creator only (CSS also hides them, incl. buttons drawn later)
+  const notCreator = !isCreatorUser();
+  document.querySelectorAll('[data-restrict="print-export"],[data-restrict="owner-only-btn"],[data-restrict="creator-only"]').forEach(el => {
+    el.style.display = notCreator ? 'none' : '';
   });
-  // Full Backup — owner only (hidden from managers too)
-  document.querySelectorAll('[data-restrict="owner-only-btn"]').forEach(el => {
-    el.style.display = isNotOwner ? 'none' : '';
-  });
+  void isStaff; void isNotOwner;
 }
 
 // ── New Work page Tab order enforcer ──
@@ -7134,7 +7187,7 @@ function renderDateWise(){
 }
 
 function printDateWise() {
-  window.print();
+  creatorPrint();
 }
 
 // ============================================================
@@ -7922,7 +7975,7 @@ async function saveManualExpiry() {
 
 // Mark expired work as done
 function markExpiryDone(key, itemKey) {
-  const w = allWorks.find(x=>x._key===key);
+  const w = findAnyWork(key);
   if(!w) return;
   itemKey = itemKey || 'main';
   const it = workExpiryItems(w).find(i=>i.key===itemKey);
@@ -7953,7 +8006,7 @@ function showExpiryLostReason(id) {
 }
 
 async function confirmExpiryDone(key, who, itemKey) {
-  const w = allWorks.find(x=>x._key===key);
+  const w = findAnyWork(key);
   if(!w) return;
   itemKey = itemKey || 'main';
   const now = new Date();
@@ -7997,14 +8050,28 @@ function renderExpiry(){
     const open = items.filter(expiryOpen);
     if(expiryFilter==='month') list = open.filter(i=>{const d=expDateObj(i.date);return d>=today&&d<=in30;});
     else if(expiryFilter==='week') list = open.filter(i=>{const d=expDateObj(i.date);return d>=today&&d<=in7;});
-    else if(expiryFilter==='expired') list = open.filter(i=>expDateObj(i.date)<today);
+    else if(expiryFilter==='expired') list = open.filter(i=>expDateObj(i.date)<today && (expiryShowOld || !expiredLongAgo(i)));
     else list = open.filter(i=>expDateObj(i.date)>=today);
+    if(expirySearchQ){
+      const q = expirySearchQ.toUpperCase(), qv = normVeh(q), qd = q.replace(/\D/g,'');
+      list = list.filter(i=>{ const w=i.w;
+        return (qv.length>=3 && normVeh(w.vehicles||w.vehicle).includes(qv)) || String(w.ownerName||w.clientName||'').toUpperCase().includes(q) ||
+          (qd.length>=4 && String(w.phone||'').includes(qd)) || (isImportedWork(w) && String(importedExtras(w).importTag||'').includes(q)); });
+    }
     list.sort((a,b)=>expDateObj(a.date)-expDateObj(b.date));
     // Renewal to-do list: soonest expiry first by default; other orders in the Sort menu
     list = sortCardList('expiryList', list, {due: i=>i.date, date: i=>workDateKey(i.w), name: i=>i.w.ownerName||i.w.clientName, num: i=>i.w.workNum},
       ['dueSoon','dueLate','newest','oldest','nameAsc','nameDesc','numDesc','numAsc']);
   }
   const el=document.getElementById('expiryList');
+  const oldBox = document.getElementById('expiryOldToggle');
+  if(oldBox){
+    if(expiryFilter==='expired'){
+      const older = items.filter(i=>expiryOpen(i) && expiredLongAgo(i)).length;
+      oldBox.style.display = older ? '' : 'none';
+      oldBox.innerHTML = `<label style="display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:700;cursor:pointer;"><input type="checkbox" ${expiryShowOld?'checked':''} onchange="expiryShowOld=this.checked;renderExpiry()"/> Show older than 12 months (${older.toLocaleString('en-IN')})</label>`;
+    } else oldBox.style.display = 'none';
+  }
 
   if(expiryFilter === 'lost') {
     if(!list.length) { el.innerHTML = '<div class="nd" style="padding:30px;">✅ No lost clients recorded</div>'; return; }
@@ -8026,7 +8093,7 @@ function renderExpiry(){
     return;
   }
 
-  if(!list.length){el.innerHTML=`<div class="nd" style="padding:30px;">✅ No papers ${expiryFilter==='expired'?'expired':'expiring'} for this filter</div>`;return;}
+  if(!list.length){el.innerHTML=`<div class="nd" style="padding:30px;">${expirySearchQ?'No match for "'+esc(expirySearchQ)+'"':'✅ No papers '+(expiryFilter==='expired'?'expired':'expiring')+' for this filter'}</div>`;return;}
   renderLimited(el, list, i=>{
     const w = i.w;
     const days = expDaysLeft(i);
@@ -8038,7 +8105,7 @@ function renderExpiry(){
       <div onclick="viewWork('${w._key}')" style="flex:1;">
         <div style="font-weight:800;font-size:.92rem;">${esc(w.ownerName||w.clientName)} — <span style="font-family:var(--font-num);">${esc(dedupVeh(w.vehicles||w.vehicle))}</span></div>
         <div style="font-size:.78rem;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
-          <strong>${expiryItemLabel(i.type)}</strong> · ${esc(w.phone)} · Work #${esc(w.workNum)}
+          <strong>${expiryItemLabel(i.type)}</strong> · ${w.phone?esc(w.phone):'<span style="color:var(--gray);">no mobile</span>'} · ${workRefLabel(w)}
           ${chassisInfo}${engineInfo}
         </div>
       </div>
@@ -8055,6 +8122,7 @@ function renderExpiry(){
 }
 
 function exportExpiryExcel() {
+  if(!creatorOnlyGuard()) return;
   const today=new Date(); today.setHours(0,0,0,0);
   const open = allExpiryItems().filter(expiryOpen);
   let list;
@@ -8073,7 +8141,7 @@ function exportExpiryExcel() {
 }
 
 function waExpiryReminder(key, itemKey) {
-  const w = allWorks.find(x=>x._key===key);
+  const w = findAnyWork(key);
   if(!w||!w.phone) return;
   const items = workExpiryItems(w);
   const it = items.find(i=>i.key===itemKey) || items.filter(expiryOpen).sort((a,b)=>expDateObj(a.date)-expDateObj(b.date))[0] || items[0];
@@ -8082,8 +8150,8 @@ function waExpiryReminder(key, itemKey) {
   const days = expDaysLeft(it);
   const when = fmtDate(isoToDmy(it.date)||it.date);
   const msg = days<0
-    ? `Hello ${w.ownerName||w.clientName}! 🙏\n\n⚠️ Your *${label}* for vehicle *${w.vehicles||w.vehicle}* has *EXPIRED* on ${when}.\n\nPlease visit Nandan Legal Services urgently for renewal!\n\n📋 Client ID: ${w.clientId||'—'}\n📞 94505 56304`
-    : `Hello ${w.ownerName||w.clientName}! 🙏\n\n⏰ Your *${label}* for vehicle *${w.vehicles||w.vehicle}* is expiring on *${when}* (${days} day${days===1?'':'s'} left).\n\nPlease visit Nandan Legal Services for timely renewal!\n\n📋 Client ID: ${w.clientId||'—'}\n📞 94505 56304`;
+    ? `Hello ${w.ownerName||w.clientName}! 🙏\n\n⚠️ Your *${label}* for vehicle *${w.vehicles||w.vehicle}* has *EXPIRED* on ${when}.\n\nPlease visit Nandan Legal Services urgently for renewal!\n\n${w.clientId?'📋 Client ID: '+w.clientId+'\n':''}📞 94505 56304`
+    : `Hello ${w.ownerName||w.clientName}! 🙏\n\n⏰ Your *${label}* for vehicle *${w.vehicles||w.vehicle}* is expiring on *${when}* (${days} day${days===1?'':'s'} left).\n\nPlease visit Nandan Legal Services for timely renewal!\n\n${w.clientId?'📋 Client ID: '+w.clientId+'\n':''}📞 94505 56304`;
   window.open('https://wa.me/91'+w.phone+'?text='+encodeURIComponent(msg),'_blank');
 }
 
@@ -8441,7 +8509,7 @@ function printClientStatement(ctx){
 // ============================================================
 function viewWork(key){
   const w=allWorks.find(x=>x._key===key);
-  if(!w)return;
+  if(!w){ const iw = (allImported||[]).find(x=>x._key===key); if(iw) viewImportedRecord(iw); return; }
 
   // Parse all data sources
   let payModes=[];
@@ -8829,6 +8897,9 @@ const VENDOR_CATS = {
 const VENDOR_OTHER = '__other__';
 const KEEP_PRICE = '__keep__';
 // Margin & vendor export: owner only.  Purchase prices & Vendors page: owner + manager.
+function isCreatorUser(){ return !!currentUser && currentUser.role==='creator'; }
+function creatorOnlyGuard(){ if(isCreatorUser()) return true; toast('🔒 Export, print and import are only available to the creator','error'); return false; }
+function creatorPrint(){ if(creatorOnlyGuard()) window.print(); }
 function canSeeMargin(){ return !!currentUser && (currentUser.role==='owner' || currentUser.role==='creator'); }
 function canSeePrices(){ return !!currentUser && ['owner','creator','manager'].includes(currentUser.role); }
 
@@ -9039,7 +9110,7 @@ function renderVendors(){
   const page = document.getElementById('page-vendors'); if(!page) return;
   if(!canSeePrices()) { page.querySelector('.card').innerHTML = '<p style="color:var(--r);font-weight:700;">Access denied.</p>'; return; }
   const showMargin = canSeeMargin();
-  const exportBtn = page.querySelector('button[onclick="exportVendorsCSV()"]'); if(exportBtn) exportBtn.style.display = showMargin ? '' : 'none';
+  const exportBtn = page.querySelector('button[onclick="exportVendorsCSV()"]'); if(exportBtn) exportBtn.style.display = isCreatorUser() ? '' : 'none';
   const thead = document.getElementById('vendBody')?.closest('table')?.querySelector('thead tr');
   if(thead && thead.children.length !== (showMargin ? 9 : 8)) thead.innerHTML = '<th>Date</th><th>Vendor</th><th>Type</th><th>Work</th><th>Client</th><th>Vehicle</th><th>Bought for</th><th>Charged</th>' + (showMargin ? '<th>Margin</th>' : '');
   const rows = _vendorFiltered();
@@ -9111,6 +9182,7 @@ function renderVendors(){
 }
 
 function exportVendorsCSV(){
+  if(!creatorOnlyGuard()) return;
   if(!canSeeMargin()) { toast('Only the owner can export the vendor report','error'); return; }
   const rows = _vendorFiltered();
   if(!rows.length){ toast('Nothing to export','warn'); return; }
@@ -9739,7 +9811,12 @@ function workExpiryItems(w){
   return items;
 }
 function expiryOpen(i){ return !i.res || (i.res.status!=='done_by_us' && i.res.status!=='lost'); }
-function allExpiryItems(){ const out=[]; (allWorks||[]).forEach(w=>{ workExpiryItems(w).forEach(i=>out.push(i)); }); return out; }
+function allExpiryItems(){
+  const out=[]; (allWorks||[]).forEach(w=>{ workExpiryItems(w).forEach(i=>out.push(i)); });
+  // imported register records — skipped where a real work already has the same or a newer date
+  if(allImported && allImported.length) allImported.forEach(w=>{ workExpiryItems(w).forEach(i=>{ if(!importedItemSuperseded(i)) out.push(i); }); });
+  return out;
+}
 function expDaysLeft(i){ const t=new Date(); t.setHours(0,0,0,0); return Math.round((expDateObj(i.date)-t)/86400000); }
 
 // Expiry card in Work Details
@@ -9769,6 +9846,382 @@ function createExpiryFollowups(w, extras, onlyKeys){
     if(already) return;
     autoCreateExpiryFollowup(w._key, w.workNum, w.ownerName||w.clientName, w.phone, type, v);
   });
+}
+
+// ============================================================
+// IMPORTED RECORDS (Excel register → expiry details) — creator only
+// Imported rows are saved in `works` with work_type 'ImportedRecord', ₹0 value,
+// a negative work number (real work numbers stay untouched) and their expiries in
+// completion_extras. On load they are kept OUT of allWorks (so All Works, dues,
+// payments, P&L, counts never see them) and live in allImported instead.
+// ============================================================
+const IMPORT_TYPE = 'ImportedRecord';
+function isImportedWork(w){ return !!w && w.workType === IMPORT_TYPE; }
+function findAnyWork(key){ return allWorks.find(x=>x._key===key) || (allImported||[]).find(x=>x._key===key) || null; }
+const _impExCache = new WeakMap();
+function importedExtras(w){
+  let c = _impExCache.get(w);
+  if(!c || c.src !== w.completionExtras){ let ex={}; try{ ex = JSON.parse(w.completionExtras||'{}')||{}; }catch(e){} c = {src: w.completionExtras, ex}; _impExCache.set(w, c); }
+  return c.ex;
+}
+function workRefLabel(w){
+  if(!isImportedWork(w)) return 'Work #'+esc(w.workNum);
+  const tag = importedExtras(w).importTag;
+  return '📋 Imported record'+(tag?` <span class="badge bb" style="font-size:.66rem;">${esc(tag)}</span>`:'');
+}
+
+// Imported vehicle → newest imported record (for search / New Work autofill)
+let _impVehCache = null;
+function importedByVehicle(){
+  if(_impVehCache && _impVehCache.src === allImported && _impVehCache.len === allImported.length) return _impVehCache.map;
+  const map = {};
+  allImported.forEach(w=>{ const v = normVeh(w.vehicle); if(v && (!map[v] || (w.timestamp||0) > (map[v].timestamp||0))) map[v] = w; });
+  _impVehCache = {src: allImported, len: allImported.length, map};
+  return map;
+}
+
+// Real works' expiry dates per vehicle+document → an imported date is hidden once a work has the same or a newer one
+let _realExpCache = null;
+function realExpiryIndex(){
+  if(_realExpCache && _realExpCache.src === allWorks && _realExpCache.len === allWorks.length) return _realExpCache.map;
+  const map = new Map();
+  allWorks.forEach(w=>{
+    const its = workExpiryItems(w); if(!its.length) return;
+    const vs = workVehicles(w).map(normVeh).filter(Boolean);
+    its.forEach(i=>vs.forEach(v=>{ const k = v+'|'+i.type; if(!map.has(k) || map.get(k) < i.date) map.set(k, i.date); }));
+  });
+  _realExpCache = {src: allWorks, len: allWorks.length, map};
+  return map;
+}
+function importedItemSuperseded(i){
+  const d = realExpiryIndex().get(normVeh(i.w.vehicle)+'|'+i.type);
+  return !!d && d >= i.date;
+}
+// Expired more than a year ago → hidden from the Expired tab & alerts unless "Show older" is on
+function expiredLongAgo(i){ return expDaysLeft(i) < -365; }
+
+// ── Work Details for an imported record ──
+function viewImportedRecord(w){
+  const ex = importedExtras(w);
+  const canEdit = ['owner','manager','creator'].includes(currentUser?.role);
+  document.getElementById('workDetailTitle').textContent = '📋 Imported Record';
+  document.getElementById('workDetailBody').innerHTML = `
+    <div style="background:var(--bg2);border:1px solid var(--grayb);border-radius:12px;padding:14px;margin-bottom:12px;">
+      <div style="font-weight:800;font-size:1rem;">${esc(w.ownerName||'—')} — <span style="font-family:var(--font-num);">${esc(w.vehicle)}</span></div>
+      <div style="font-size:.82rem;color:var(--text2);margin-top:6px;line-height:1.7;">
+        📞 ${w.phone?esc(w.phone):'<span style="color:var(--gray);">No mobile number</span>'}
+        ${ex.importTag?` · 🏷️ ${esc(ex.importTag)}`:''}<br>
+        Entry date: <strong>${esc(fmtDate(w.date))}</strong>${ex.entryDateMissing?' <span style="color:var(--gray);">(not in Excel — import date)</span>':''}<br>
+        Imported from Excel${ex.importRow?' (row '+esc(ex.importRow)+')':''} by ${esc(ex.importedBy||'—')}${ex.importedAt?' on '+new Date(ex.importedAt).toLocaleDateString('en-IN'):''}
+      </div>
+    </div>
+    ${soldBannerHtml(w)}
+    <div style="font-weight:800;font-size:.85rem;margin-bottom:6px;">📅 Expiry Details</div>
+    ${expirySummaryHtml(w) || '<div class="nd">No expiry dates in this record</div>'}
+    ${canEdit?`<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--grayb);">
+      <div style="font-weight:800;font-size:.85rem;margin-bottom:8px;">✏️ Update owner / mobile</div>
+      <div class="g2">
+        <div class="field"><label>Owner Name</label><input type="text" id="imp_edit_name" value="${esc(w.ownerName||'')}"/></div>
+        <div class="field"><label>Mobile</label><input type="tel" id="imp_edit_phone" value="${esc(w.phone||'')}" maxlength="10" placeholder="10-digit mobile"/></div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="saveImportedContact('${w._key}')">💾 Save</button>
+    </div>`:''}
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+      ${w.phone?`<button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="window.open('https://wa.me/91${esc(w.phone)}','_blank')">📱 WhatsApp</button>`:''}
+    </div>`;
+  openModal('workDetailModal');
+}
+async function saveImportedContact(key){
+  const w = findAnyWork(key); if(!w) return;
+  const name = (document.getElementById('imp_edit_name')?.value||'').trim().toUpperCase();
+  const phone = (document.getElementById('imp_edit_phone')?.value||'').replace(/\D/g,'');
+  if(!name){ toast('Owner name cannot be empty','error'); return; }
+  if(phone && phone.length !== 10){ toast('Mobile must be 10 digits','error'); return; }
+  try {
+    const {error} = await _sb.from('works').update({owner_name:name, client_name:name, phone}).eq('id', key);
+    if(error) throw error;
+    toast('✅ Record updated','success');
+    closeModal('workDetailModal');
+    await loadAllData(); renderExpiry();
+  } catch(e){ toast('Error: '+e.message,'error'); }
+}
+
+// ── Excel import ──
+const IMP_NA = new Set(['NA','N/A','UP','PRIVATE','PVT','NIL','-','--','NO','NONE']);
+const IMP_MON = {JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
+const IMP_FIELDS = [ // excel column → completion_extras key
+  ['fitness','fitnessExpiry','Fitness'], ['permit1','permitExpiry','Permit 1 Year'], ['permit5','permitExpiryNational','Permit 5 Year'],
+  ['insurance','insExpiry','Insurance'], ['pollution','pucExpiry','Pollution']
+];
+let _impParsed = null, _impBusy = false;
+
+function impIso(y,m,d){
+  if(!(y>=1900 && m>=1 && m<=12 && d>=1 && d<=31)) return null;
+  const dt = new Date(y, m-1, d);
+  if(dt.getFullYear()!==y || dt.getMonth()!==m-1 || dt.getDate()!==d) return null;
+  return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+// → {iso} | {blank:true} | {bad:true}
+function impParseDate(v){
+  if(v==null || v==='') return {blank:true};
+  if(typeof v === 'number'){
+    const p = XLSX.SSF.parse_date_code(v); const iso = p && impIso(p.y, p.m, p.d);
+    return iso ? {iso} : {bad:true};
+  }
+  if(v instanceof Date && !isNaN(v)) return {iso: impIso(v.getFullYear(), v.getMonth()+1, v.getDate())} ;
+  const s = String(v).trim().toUpperCase();
+  if(!s || IMP_NA.has(s)) return {blank:true};
+  let m = /^(\d{1,2})[-\/. ](\d{1,2})[-\/. ](\d{4})$/.exec(s);
+  if(m){ const iso = impIso(+m[3], +m[2], +m[1]); return iso?{iso}:{bad:true}; }
+  m = /^(\d{1,2})[-\/. ]?([A-Z]{3})[A-Z]*[-\/. ,]*(\d{2}|\d{4})$/.exec(s);
+  if(m && IMP_MON[m[2]]){ let y=+m[3]; if(y<100) y+=2000; const iso = impIso(y, IMP_MON[m[2]], +m[1]); return iso?{iso}:{bad:true}; }
+  return {bad:true};
+}
+function impHeaderMap(row){
+  const map = {};
+  row.forEach((c,i)=>{
+    const h = String(c||'').toUpperCase().replace(/\s+/g,' ').trim();
+    if(!h) return;
+    if(/VEHICLE/.test(h)) map.vehicle ??= i;
+    else if(/OWNER|NAME/.test(h)) map.owner ??= i;
+    else if(/MOB|PHONE|CONTACT/.test(h)) map.mobile ??= i;
+    else if(/FITNESS/.test(h)) map.fitness ??= i;
+    else if(/PERMIT\s*1|1\s*YEAR/.test(h)) map.permit1 ??= i;
+    else if(/PERMIT\s*5|5\s*YEAR/.test(h)) map.permit5 ??= i;
+    else if(/INSURANCE/.test(h)) map.insurance ??= i;
+    else if(/POLLUTION|PUC/.test(h)) map.pollution ??= i;
+    else if(/TAG/.test(h)) map.tag ??= i;
+    else if(/^DATE$/.test(h)) map.date ??= i;
+  });
+  return map;
+}
+
+function showImportModal(){
+  if(!creatorOnlyGuard()) return;
+  _impParsed = null;
+  document.getElementById('impFile').value = '';
+  document.getElementById('impSheetWrap').style.display = 'none';
+  document.getElementById('impPreview').innerHTML = '';
+  document.getElementById('impProgress').innerHTML = '';
+  renderImportBatches();
+  openModal('importModal');
+}
+
+let _impWb = null;
+async function impFileChosen(inp){
+  if(!creatorOnlyGuard()) return;
+  const f = inp.files && inp.files[0]; if(!f) return;
+  document.getElementById('impPreview').innerHTML = '<div class="nd">Reading file…</div>';
+  try {
+    const buf = await f.arrayBuffer();
+    _impWb = XLSX.read(buf, {type:'array', cellDates:false});
+    const sel = document.getElementById('impSheet');
+    sel.innerHTML = _impWb.SheetNames.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    const pick = _impWb.SheetNames.find(n=>/daily\s*update/i.test(n)) || _impWb.SheetNames[0];
+    sel.value = pick;
+    document.getElementById('impSheetWrap').style.display = '';
+    impParseSheet();
+  } catch(e){ document.getElementById('impPreview').innerHTML = `<div style="color:var(--r);font-weight:700;">Could not read this file: ${esc(e.message)}</div>`; }
+}
+
+function impParseSheet(){
+  _impParsed = null;
+  const prev = document.getElementById('impPreview');
+  const ws = _impWb && _impWb.Sheets[document.getElementById('impSheet').value];
+  if(!ws){ prev.innerHTML = ''; return; }
+  const rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null, blankrows:false});
+  let hi = rows.findIndex(r=>Array.isArray(r) && r.some(c=>/VEHICLE/i.test(String(c||''))));
+  if(hi < 0){ prev.innerHTML = '<div style="color:var(--r);font-weight:700;">No "VEHICLE NO" column found in this sheet.</div>'; return; }
+  const H = impHeaderMap(rows[hi]);
+  if(H.vehicle==null){ prev.innerHTML = '<div style="color:var(--r);font-weight:700;">No vehicle column found.</div>'; return; }
+  const issues = [], byVeh = new Map();
+  let total = 0, noMobile = 0, odd9 = 0, badVeh = 0;
+  for(let r = hi+1; r < rows.length; r++){
+    const row = rows[r] || [];
+    const rawVeh = row[H.vehicle];
+    if(rawVeh==null || String(rawVeh).trim()==='') continue;
+    const xl = r+1; // Excel row number
+    total++;
+    const vehicle = String(rawVeh).toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(vehicle.length < 4){ badVeh++; issues.push([xl,'Vehicle',rawVeh,'skipped (not a vehicle number)']); continue; }
+    const owner = String(row[H.owner]??'').replace(/\s+/g,' ').trim().toUpperCase();
+    let mob = H.mobile!=null ? String(row[H.mobile]??'').replace(/\D/g,'') : '';
+    if(mob.length===12 && mob.startsWith('91')) mob = mob.slice(2);
+    if(mob.length===11 && mob.startsWith('0')) mob = mob.slice(1);
+    if(!mob) noMobile++;
+    else if(mob.length!==10){ odd9++; issues.push([xl,'Mobile',row[H.mobile],'kept as is — not 10 digits']); }
+    const exp = {};
+    IMP_FIELDS.forEach(([col,key,label])=>{
+      if(H[col]==null) return;
+      const d = impParseDate(row[H[col]]);
+      if(d.bad){ issues.push([xl,label,row[H[col]],'skipped — not a valid date']); return; }
+      if(d.iso){
+        const y = +d.iso.slice(0,4);
+        if(y < 2000 || y > new Date().getFullYear()+20){ issues.push([xl,label,isoToDmy(d.iso),'skipped — year looks wrong']); return; }
+        exp[key] = d.iso;
+      }
+    });
+    let entry = null;
+    if(H.date!=null){ const d = impParseDate(row[H.date]); if(d.iso) entry = d.iso; }
+    const tag = H.tag!=null ? String(row[H.tag]??'').replace(/\s+/g,' ').trim().toUpperCase() : '';
+    const rec = {vehicle, owner, mob, exp, entry, tag, xl, merged:0};
+    const ex = byVeh.get(vehicle);
+    if(!ex) byVeh.set(vehicle, rec);
+    else { // same vehicle twice → keep the latest date of each document
+      ex.merged++;
+      const firstRow = ex.xl;
+      const newer = (rec.entry||'') >= (ex.entry||'');
+      Object.entries(rec.exp).forEach(([k,v])=>{ if(!ex.exp[k] || v > ex.exp[k]) ex.exp[k] = v; });
+      if(newer){ if(rec.owner) ex.owner = rec.owner; if(rec.mob) ex.mob = rec.mob; if(rec.entry) ex.entry = rec.entry; ex.xl = rec.xl; }
+      else { if(!ex.owner) ex.owner = rec.owner; if(!ex.mob) ex.mob = rec.mob; }
+      if(rec.tag && !ex.tag.split(', ').includes(rec.tag)) ex.tag = ex.tag ? ex.tag+', '+rec.tag : rec.tag;
+      issues.push([xl,'Vehicle',vehicle,'same vehicle as row '+firstRow+' — merged, latest dates kept']);
+    }
+  }
+  const recs = [...byVeh.values()];
+  const existing = importedByVehicle();
+  let fresh = 0, upd = 0, same = 0, noDates = 0;
+  recs.forEach(r=>{
+    if(!Object.keys(r.exp).length) noDates++;
+    const old = existing[r.vehicle];
+    if(!old){ r.status='new'; fresh++; return; }
+    const oex = importedExtras(old);
+    if(!r.owner && old.ownerName && old.ownerName!=='—') r.owner = old.ownerName;
+    if(!r.mob && old.phone) r.mob = old.phone;
+    const changed = (r.owner||'—')!==(old.ownerName||'') || r.mob!==(old.phone||'') || (r.tag||'')!==(oex.importTag||'') ||
+      IMP_FIELDS.some(([,k])=>(r.exp[k]||'')!==(oex[k]||''));
+    r.status = changed ? 'update' : 'same'; r.oldKey = old._key;
+    if(changed) upd++; else same++;
+  });
+  _impParsed = {recs, issues, sheet: document.getElementById('impSheet').value};
+  const missingCols = ['owner','mobile','fitness','permit1','permit5','insurance','pollution'].filter(c=>H[c]==null);
+  prev.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0;">
+      ${[['Rows read',total],['Vehicles',recs.length],['New records',fresh],['Will update',upd],['Unchanged',same],['No mobile',noMobile],['Without any expiry date',noDates],['Issues',issues.length]]
+        .map(([l,v])=>`<div style="background:var(--bg2);border:1px solid var(--grayb);border-radius:10px;padding:8px 10px;"><div style="font-size:.7rem;color:var(--gray);font-weight:700;">${l}</div><div style="font-weight:800;font-size:1.05rem;">${v.toLocaleString('en-IN')}</div></div>`).join('')}
+    </div>
+    ${missingCols.length?`<div style="color:#b45309;font-size:.8rem;font-weight:700;margin-bottom:8px;">⚠️ Columns not found: ${missingCols.join(', ')}</div>`:''}
+    <div style="font-size:.78rem;color:var(--text2);margin-bottom:8px;">The "Work" column is ignored. NA / UP / PRIVATE mean "no date". Dates are saved as DD/MM/YYYY. Records get ₹0 value and never touch dues, payments or the work list.</div>
+    ${issues.length?`<details style="margin-bottom:10px;"><summary style="cursor:pointer;font-weight:700;font-size:.84rem;">⚠️ ${issues.length} issue${issues.length>1?'s':''} — click to see</summary>
+      <div style="max-height:220px;overflow:auto;margin-top:6px;"><table style="font-size:.76rem;"><thead><tr><th>Excel row</th><th>Column</th><th>Value</th><th>What happens</th></tr></thead><tbody>
+      ${issues.map(i=>`<tr><td>${i[0]}</td><td>${esc(i[1])}</td><td>${esc(i[2])}</td><td>${esc(i[3])}</td></tr>`).join('')}
+      </tbody></table></div></details>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary" id="impConfirmBtn" onclick="runImport()" ${fresh+upd?'':'disabled'}>✅ Confirm import (${(fresh+upd).toLocaleString('en-IN')})</button>
+      <button class="btn btn-gray" onclick="closeModal('importModal')">Cancel</button>
+    </div>`;
+}
+
+function impRow(r, batch, workNum, oldW, now){
+  const oex = oldW ? importedExtras(oldW) : {};
+  const ex = {imported:true, importBatch: oldW ? (oex.importBatch||batch) : batch, lastImportBatch: batch,
+    importedAt: oex.importedAt || now, importedBy: oex.importedBy || currentUser.name, updatedAt: oldW ? now : undefined,
+    importSheet: _impParsed.sheet, importRow: r.xl, importTag: r.tag||'', entryDateMissing: !r.entry};
+  IMP_FIELDS.forEach(([,k])=>{ if(r.exp[k]) ex[k] = r.exp[k]; });
+  // keep "Mark Done" results for dates that didn't change
+  if(oex.expiryResolved){ const kept = {}; Object.entries(oex.expiryResolved).forEach(([k,v])=>{ if(ex[k] && ex[k]===oex[k]) kept[k]=v; }); if(Object.keys(kept).length) ex.expiryResolved = kept; }
+  const ed = r.entry ? expDateObj(r.entry) : new Date(now);
+  const dateStr = ed.toLocaleDateString('en-IN');
+  const row = toSnake({
+    workNum, clientId: oldW ? (oldW.clientId??null) : null,
+    ownerName: r.owner || '—', clientName: r.owner || '—',
+    vehicle: r.vehicle, vehicles: r.vehicle, vehicleWorkItems: '[]',
+    phone: r.mob, altPhone: '', workType: IMPORT_TYPE, workExtras: '{}',
+    workValue: 0, totalPaid: 0, remainingBalance: 0, payModes: '[]', payMode: '', amount: 0,
+    status: 'done', takenBy: 'Excel Import', takenByKey: currentUser.key,
+    date: dateStr, time: '', timestamp: oldW ? (oldW.timestamp||ed.getTime()) : new Date(ed.getFullYear(), ed.getMonth(), ed.getDate(), 12).getTime(),
+    expiryDate: '', notes: r.tag ? 'Tag: '+r.tag : '', completedBy: 'Excel Import', completedDate: dateStr,
+    verifiedBy: currentUser.name, verifiedAt: now,
+    completionExtras: JSON.stringify(ex)
+  });
+  if(oldW) row.id = oldW._key;
+  return row;
+}
+
+async function runImport(){
+  if(!creatorOnlyGuard() || !_impParsed || _impBusy) return;
+  const todo = _impParsed.recs.filter(r=>r.status==='new' || r.status==='update');
+  if(!todo.length){ toast('Nothing new to import','warn'); return; }
+  _impBusy = true;
+  const btn = document.getElementById('impConfirmBtn'); if(btn){ btn.disabled = true; btn.textContent = 'Importing…'; }
+  const prog = document.getElementById('impProgress');
+  const now = Date.now(), batch = 'IMP-'+now;
+  let saved = 0, failed = '';
+  try {
+    // negative work numbers, below any used so far → real numbering is untouched
+    const {data: lo} = await _sb.from('works').select('work_num').order('work_num',{ascending:true}).limit(1);
+    let nextNum = Math.min(0, Number(lo && lo[0] && lo[0].work_num) || 0) - 1;
+    const byKey = new Map(allImported.map(w=>[w._key, w]));
+    const fresh = todo.filter(r=>r.status==='new'), upd = todo.filter(r=>r.status==='update');
+    const CH = 300;
+    let clientIdBlank = false;
+    const send = async (rows, isUpd) => {
+      const q = () => isUpd ? _sb.from('works').upsert(rows) : _sb.from('works').insert(rows);
+      let {error} = await q();
+      if(error && !clientIdBlank && /client_id/i.test(error.message||'')){ clientIdBlank = true; rows.forEach(x=>{ if(x.client_id==null) x.client_id=''; }); ({error} = await q()); }
+      if(error) throw error;
+    };
+    for(let i=0; i<fresh.length; i+=CH){
+      const rows = fresh.slice(i, i+CH).map(r=>{ const row = impRow(r, batch, nextNum--, null, now); if(clientIdBlank) row.client_id = ''; return row; });
+      await send(rows, false);
+      saved += rows.length;
+      prog.innerHTML = `<div style="font-weight:700;margin-top:8px;">Saving… ${saved.toLocaleString('en-IN')} / ${todo.length.toLocaleString('en-IN')}</div>`;
+    }
+    for(let i=0; i<upd.length; i+=CH){
+      const rows = upd.slice(i, i+CH).map(r=>{ const o = byKey.get(r.oldKey); return impRow(r, batch, o.workNum, o, now); });
+      await send(rows, true);
+      saved += rows.length;
+      prog.innerHTML = `<div style="font-weight:700;margin-top:8px;">Saving… ${saved.toLocaleString('en-IN')} / ${todo.length.toLocaleString('en-IN')}</div>`;
+    }
+    auditLog('EXCEL_IMPORT', {batch, sheet: _impParsed.sheet, newRecords: fresh.length, updated: upd.length, issues: _impParsed.issues.length});
+  } catch(e){ failed = e.message || String(e); }
+  _impBusy = false;
+  await loadAllData();
+  renderExpiry(); renderImportBatches();
+  if(failed){
+    prog.innerHTML = `<div style="color:var(--r);font-weight:700;margin-top:8px;">❌ Stopped after ${saved.toLocaleString('en-IN')} records: ${esc(failed)}<br>What was saved can be removed with Undo below.</div>`;
+    toast('Import stopped: '+failed,'error');
+  } else {
+    prog.innerHTML = `<div style="color:var(--g);font-weight:800;margin-top:8px;">✅ ${saved.toLocaleString('en-IN')} records imported.</div>`;
+    toast('✅ Imported '+saved.toLocaleString('en-IN')+' records','success');
+    if(btn) btn.textContent = 'Done';
+  }
+}
+
+function importBatches(){
+  const m = {};
+  allImported.forEach(w=>{ const ex = importedExtras(w); const b = ex.importBatch || 'IMP-0';
+    (m[b] ||= {id:b, at: ex.importedAt||0, by: ex.importedBy||'—', sheet: ex.importSheet||'', count:0}).count++; });
+  return Object.values(m).sort((a,b)=>b.at-a.at);
+}
+function renderImportBatches(){
+  const el = document.getElementById('impBatches'); if(!el) return;
+  const bs = importBatches();
+  el.innerHTML = !bs.length ? '<div style="font-size:.8rem;color:var(--gray);">No imports yet.</div>' :
+    bs.map(b=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--grayb);border-radius:9px;margin-bottom:6px;font-size:.8rem;">
+      <div><strong>${b.count.toLocaleString('en-IN')} records</strong> · ${b.at?new Date(b.at).toLocaleDateString('en-IN')+' '+new Date(b.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):''} · ${esc(b.by)}${b.sheet?' · '+esc(b.sheet):''}</div>
+      <button class="btn btn-sm btn-danger" onclick="undoImport('${esc(b.id)}')">↩ Undo</button></div>`).join('');
+}
+async function undoImport(batchId){
+  if(!creatorOnlyGuard() || _impBusy) return;
+  const ids = allImported.filter(w=>(importedExtras(w).importBatch||'IMP-0')===batchId).map(w=>w._key);
+  if(!ids.length) return;
+  if(!confirm(`Remove these ${ids.length.toLocaleString('en-IN')} imported records? Real works are not touched.`)) return;
+  _impBusy = true;
+  let done = 0, failed = '';
+  try {
+    for(let i=0; i<ids.length; i+=200){
+      const part = ids.slice(i, i+200);
+      const {error} = await _sb.from('works').delete().in('id', part).eq('work_type', IMPORT_TYPE);
+      if(error) throw error;
+      done += part.length;
+    }
+    auditLog('EXCEL_IMPORT_UNDO', {batch: batchId, removed: done});
+  } catch(e){ failed = e.message||String(e); }
+  _impBusy = false;
+  await loadAllData();
+  renderExpiry(); renderImportBatches();
+  toast(failed ? 'Undo stopped: '+failed : '↩ Removed '+done.toLocaleString('en-IN')+' imported records', failed?'error':'success');
 }
 
 // ── Edit Work VW row helpers ──
@@ -10898,6 +11351,7 @@ async function saveManualDue() {
 }
 
 function exportDuesExcel() {
+  if(!creatorOnlyGuard()) return;
   if(typeof XLSX==='undefined'){toast('Excel library not loaded','error');return;}
   const searchRaw = (document.getElementById('duesSearch')?.value||'').trim().toLowerCase();
   const rows = [];
@@ -10930,7 +11384,7 @@ function exportDuesExcel() {
 }
 
 function printDuesPage() {
-  window.print();
+  creatorPrint();
 }
 
 
@@ -10948,7 +11402,7 @@ function ledgerSearch(val) {
 // EXPORT COMBINED BALANCE PDF (print)
 // ============================================================
 function exportCombinedPDF() {
-  window.print();
+  creatorPrint();
 }
 
 // ============================================================
@@ -12656,6 +13110,7 @@ function renderPayments() {
 }
 
 function exportPaymentsExcel() {
+  if(!creatorOnlyGuard()) return;
   if(!allPayments.length){toast('No data to export','warn');return;}
   let csv='#,Date,Name,Vehicle,Work,Source,Amount,Remarks,By\n';
   allPayments.forEach((e,i)=>{
@@ -12803,6 +13258,7 @@ function renderOfficeExpenditure() {
 }
 
 function exportOffExpExcel() {
+  if(!creatorOnlyGuard()) return;
   if(!allOfficeExp.length){toast('No data to export','warn');return;}
   let csv='#,Date,Purpose,Source,Amount,Remarks,By\n';
   allOfficeExp.forEach((e,i)=>{
@@ -13724,6 +14180,7 @@ async function clientTrack(){
 // EXPORT
 // ============================================================
 function exportWorksExcel(){
+  if(!creatorOnlyGuard()) return;
   try{localStorage.setItem('officeOS_lastBackup',Date.now());}catch(e){}
 
   if(typeof XLSX==='undefined'){toast('Excel library not loaded','error');return;}
@@ -13738,7 +14195,7 @@ function exportWorksExcel(){
   toast('Excel exported! 3 sheets: Works, Ledger, Salary ✅','success');
 }
 
-function exportWorksPDF(){window.print();}
+function exportWorksPDF(){ creatorPrint(); }
 
 // ============================================================
 // Open base64 image in new tab properly
@@ -15135,6 +15592,7 @@ function viewWorkHistory(key) {
 // ============================================================
 // ── Full DB JSON Backup ──
 async function exportFullDBBackup() {
+  if(!creatorOnlyGuard()) return;
   try {
     toast('Preparing full backup...','warn');
     const tables = ['works','staff','ledger','access_log','followups','attendance','pins','office_spend','clients','counter'];
