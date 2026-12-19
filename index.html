@@ -2155,6 +2155,8 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
 
       <!-- Client Dues List -->
       <div id="duesClientList"></div>
+      <!-- Clients who paid more than their dues (surplus kept on their works) -->
+      <div id="duesSurplusSection"></div>
       <!-- Manual entries (old dues & client excess) with balance updates -->
       <div id="manualEntriesSection"></div>
     </div>
@@ -3571,34 +3573,48 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
 
 <!-- MARK UDHARI AS PAID MODAL -->
 <div class="mo" id="markPaidModal">
-  <div class="md" style="max-width:420px;">
+  <div class="md" style="max-width:460px;">
     <button class="md-close" onclick="closeModal('markPaidModal')">x</button>
-    <div class="md-title">💰 Mark Balance as Paid</div>
-    <div style="background:var(--yl);border-radius:var(--rads);padding:11px 14px;margin-bottom:16px;font-weight:700;font-size:.88rem;" id="mp_clientName"></div>
-    <div class="field">
-      <label>Payment Mode *</label>
-      <select id="mp_payMode" onchange="mpModeChange()">
-        <option value="">— Select Mode —</option>
-        <option value="Cash">💵 Cash</option>
-        <option value="UPI">📱 UPI / Online</option>
-      </select>
+    <div class="md-title">💰 Receive Payment</div>
+    <div style="background:var(--yl);border-radius:var(--rads);padding:11px 14px;margin-bottom:16px;font-weight:700;font-size:.88rem;line-height:1.6;" id="mp_clientName"></div>
+    <div class="field"><label>Amount Received (₹) *</label><input type="number" id="mp_amount" placeholder="Amount paid by client" min="0" oninput="mpPreview()"/></div>
+    <div id="mp_preview" style="font-size:.8rem;line-height:1.7;margin:-4px 0 10px;"></div>
+    <div class="g2">
+      <div class="field"><label>Received in *</label><select id="mp_mode" onchange="document.getElementById('mp_bankWrap').style.display=this.value==='Bank'?'':'none'"><option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer / cheque)</option></select></div>
+      <div class="field" id="mp_bankWrap" style="display:none;"><label>Which bank *</label><select id="mp_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div>
     </div>
-    <div class="field" id="mp_bankField" style="display:none;">
-      <label>UPI Bank *</label>
-      <select id="mp_bank">
-        <option value="">— Select Bank —</option>
-        <option value="HDFC">HDFC Bank</option>
-        <option value="SBI">SBI</option>
-        <option value="Kotak">Kotak Mahindra Bank</option>
-      </select>
+    <div class="g2">
+      <div class="field"><label>Date *</label><input type="date" id="mp_date"/></div>
+      <div class="field"><label>Note <span style="font-weight:400;">(optional)</span></label><input type="text" id="mp_note" placeholder="e.g. paid at office"/></div>
     </div>
-    <div class="field">
-      <label>Amount Received (₹) *</label>
-      <input type="number" id="mp_amount" placeholder="Amount paid by client" min="0"/>
-    </div>
+    <div style="font-size:.74rem;color:var(--gray);margin-bottom:8px;">Saved in Cash in Hand / Bank Ledger and the work's payment history; the balance goes down by this amount. Part payments are fine. If he pays more, it first clears his other dues (oldest first); only what is left after that becomes surplus.</div>
     <div class="md-foot">
       <button class="btn btn-gray" onclick="closeModal('markPaidModal')">Cancel</button>
-      <button class="btn btn-success" onclick="saveMarkPaid()">✅ Mark as Paid</button>
+      <button class="btn btn-success" id="mp_save" onclick="saveMarkPaid()">✅ Save payment</button>
+    </div>
+  </div>
+</div>
+
+<div class="mo" id="duesPayModal">
+  <div class="md" style="max-width:640px;">
+    <button class="md-close" onclick="closeModal('duesPayModal')">x</button>
+    <div class="md-title">💰 Receive Payment from Client</div>
+    <div id="dp_info" style="font-size:.86rem;margin-bottom:12px;line-height:1.6;"></div>
+    <div class="field"><label>Amount Received (₹) *</label><input type="number" id="dp_amount" min="0" placeholder="e.g. 2500" oninput="dpAutoSpread()"/></div>
+    <div class="g2">
+      <div class="field"><label>Received in *</label><select id="dp_mode" onchange="document.getElementById('dp_bankWrap').style.display=this.value==='Bank'?'':'none'"><option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer / cheque)</option></select></div>
+      <div class="field" id="dp_bankWrap" style="display:none;"><label>Which bank *</label><select id="dp_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div>
+    </div>
+    <div class="g2">
+      <div class="field"><label>Date *</label><input type="date" id="dp_date"/></div>
+      <div class="field"><label>Note <span style="font-weight:400;">(optional)</span></label><input type="text" id="dp_note" placeholder="e.g. paid at office"/></div>
+    </div>
+    <div id="dp_status" style="font-size:.8rem;margin:4px 0 8px;"></div>
+    <div class="ox"><table class="wt"><thead><tr><th>Work / entry (oldest first)</th><th>Due</th><th>Apply ₹</th><th>Left after</th></tr></thead><tbody id="dp_rows"></tbody></table></div>
+    <div style="font-size:.74rem;color:var(--gray);margin:8px 0;">Each work gets its own entry in Cash in Hand / Bank Ledger and its balance goes down, so Balances, Dues by Client and the work's details all match.</div>
+    <div class="md-foot">
+      <button class="btn btn-gray" onclick="closeModal('duesPayModal')">Cancel</button>
+      <button class="btn btn-success" id="dp_save" onclick="saveDuesPayment()">✅ Save payment</button>
     </div>
   </div>
 </div>
@@ -7737,55 +7753,7 @@ function renderUdhari(){
 // ============================================================
 // UDHARI MARK AS PAID
 // ============================================================
-let markPaidWorkKey = null;
-function openMarkPaid(key) {
-  markPaidWorkKey = key;
-  const w = allWorks.find(x=>x._key===key);
-  document.getElementById('mp_clientName').textContent = w ? `${w.clientName} — ${w.vehicle}` : '';
-  document.getElementById('mp_payMode').value = '';
-  document.getElementById('mp_bank').value = '';
-  document.getElementById('mp_amount').value = w ? (w.amount||'') : '';
-  document.getElementById('mp_bankField').style.display = 'none';
-  openModal('markPaidModal');
-}
-function mpModeChange() {
-  document.getElementById('mp_bankField').style.display = document.getElementById('mp_payMode').value==='UPI' ? 'block' : 'none';
-}
-async function saveMarkPaid() {
-  const w = allWorks.find(x=>x._key===markPaidWorkKey);
-  if(!w) return;
-  const payMode = document.getElementById('mp_payMode').value;
-  const bank = document.getElementById('mp_bank').value;
-  const amount = parseFloat(document.getElementById('mp_amount').value);
-  if(!payMode) { toast('Select payment mode','error'); return; }
-  if(payMode==='UPI' && !bank) { toast('Select bank','error'); return; }
-  if(!amount || isNaN(amount)) { toast('Enter amount received','error'); return; }
-  const now = new Date();
-  try {
-    await _sb.from('works').update(toSnake({
-      payMode, bank: payMode==='UPI'?bank:'',
-      amount, remainingBalance: 0,
-      paidLaterDate: now.toLocaleDateString('en-IN'),
-      paidLaterTime: now.toLocaleTimeString('en-IN'),
-      paidLaterBy: currentUser.name
-    })).eq('id', markPaidWorkKey);
-    // Auto ledger credit
-    const ledgerBank = payMode==='Cash' ? 'Cash' : bank;
-    await _sb.from('ledger').insert({
-      bank: ledgerBank, type:'credit', amount,
-      date: now.toLocaleDateString('en-IN'), timestamp: now.getTime(),
-      work_ref: `#${w.workNum} — ${w.clientName} / ${w.vehicle}`,
-      description: `Udhari payment received: ${wtLabel(w.workType)}`,
-      by: currentUser.name, auto_entry: true
-    });
-    toast('Payment recorded! Ledger updated ✅','success');
-    closeModal('markPaidModal');
-    await loadAllData();
-    renderUdhari();
-    renderDashboard();
-    updateSidebarBadges();
-  } catch(e) { toast('Error: '+e.message,'error'); }
-}
+// (Mark Paid now lives in the shared payment module — see applyDuePayments)
 
 // ============================================================
 // EXPIRY ALERTS
@@ -10267,6 +10235,329 @@ async function undoImport(batchId){
   toast(failed ? 'Undo stopped: '+failed : '↩ Removed '+done.toLocaleString('en-IN')+' imported records', failed?'error':'success');
 }
 
+// ============================================================
+// RECEIVE PAYMENTS AGAINST DUES (Balances "Mark Paid" + Dues by Client "Receive payment")
+// One shared routine, so both pages always record a payment the same way:
+//   • a ledger credit (Cash or the chosen bank) linked to the work → Cash in Hand / Bank Ledger,
+//     the Payments page and the work's own payment history all show it
+//   • the work's paid total goes up and its balance goes down
+// Old manual dues (Dues by Client) are updated exactly like "Record payment received".
+// ============================================================
+function workDueAmt(w){
+  const rem = Number(w.remainingBalance)||0;
+  return rem > 0 ? rem : Math.max(0, (Number(w.workValue)||0) - (Number(w.totalPaid!=null?w.totalPaid:w.amount)||0));
+}
+function _payDateStr(iso){ const [y,m,d] = String(iso||'').split('-').map(Number); return (y?new Date(y,m-1,d):new Date()).toLocaleDateString('en-IN'); }
+
+// allocs: [{work, amount}] and/or [{manual, amount}] · opts: {mode:'Cash'|'Bank', bank, dateIso, note, via}
+async function applyDuePayments(allocs, opts, done = []){
+  const bank = opts.mode==='Bank' ? opts.bank : 'Cash';
+  const dateStr = _payDateStr(opts.dateIso);
+  const group = 'PAY-'+Date.now();
+  for(const a of allocs){
+    const amt = Math.round((Number(a.amount)||0)*100)/100;
+    if(amt <= 0) continue;
+    const ts = Date.now() + done.length;
+    if(a.newExcess){
+      const c = a.newExcess;
+      const row = {phone: String(c.phone||'').replace(/\D/g,''), name: c.name||'', amount: -amt, note: 'Surplus — paid more than all dues'+(opts.note?' · '+opts.note:''),
+        client_id: c.clientId||'', date: dateStr, timestamp: ts, added_by: currentUser.name, pay_mode: bank};
+      let {error} = await _sb.from('manual_dues').insert(row);
+      if(error && /pay_mode/i.test(error.message||'')){ delete row.pay_mode; row.note += ' · Received in: '+bank; ({error} = await _sb.from('manual_dues').insert(row)); }
+      if(error) throw new Error('Surplus not saved: '+error.message);
+      const {error: lErr} = await _sb.from('ledger').insert({
+        bank, type:'credit', amount: amt, date: dateStr, timestamp: ts,
+        work_ref: `Client surplus — ${c.name||''}`, description: `Surplus received from ${c.name||''} (paid more than all dues)${opts.note?': '+opts.note:''}`,
+        by: currentUser.name, auto_entry: false,
+        receipt_urls: JSON.stringify({client_surplus: true, client_id: c.clientId||'', phone: c.phone||'', payment_group: group, payment_via: opts.via})
+      });
+      if(lErr) throw new Error('Surplus saved but ledger entry failed: '+lErr.message);
+      done.push(a); continue;
+    }
+    if(a.manual){
+      const m = a.manual;
+      const {error} = await _sb.from('ledger').insert({
+        bank, type:'credit', amount: amt, date: dateStr, timestamp: ts,
+        work_ref: `Old due — ${m.name||''}`,
+        description: `Old due received from ${m.name||''}${opts.note?': '+opts.note:''}`,
+        by: currentUser.name, auto_entry: false,
+        receipt_urls: JSON.stringify({manual_due_id: m._key, manual_update: true, manual_type: 'due', purpose: opts.note||'', mode: opts.mode, client_id: m.clientId||'', phone: m.phone||'', payment_group: group, payment_via: opts.via})
+      });
+      if(error) throw new Error(`Old due of ${m.name||''}: ${error.message}`);
+      done.push(a); continue;
+    }
+    const w = a.work;
+    // read the work fresh, so a payment someone else just saved isn't overwritten
+    const {data: fresh, error: rErr} = await _sb.from('works').select('*').eq('id', w._key).single();
+    if(rErr || !fresh) throw new Error(`Work #${w.workNum}: could not read it (${rErr?rErr.message:'not found'})`);
+    const cur = toCamel(fresh);
+    const dueNow = workDueAmt(cur);
+    const extra = Math.max(0, Number(a.surplus)||0);   // part of amt that is surplus (paid more than due)
+    if(amt - extra > dueNow + 0.5) throw new Error(`Work #${w.workNum}: only ${inr(dueNow)} is due now — someone may have just recorded a payment. Please open it again.`);
+    const paidNow = Number(cur.totalPaid!=null?cur.totalPaid:cur.amount)||0;
+    const newPaid = paidNow + amt, newRem = Math.max(0, Math.round((dueNow - amt)*100)/100);
+    const ownerName = cur.ownerName||cur.clientName||'', veh = dedupVeh(cur.vehicles||cur.vehicle||'');
+    const ins = await _sb.from('ledger').insert({
+      bank, type:'credit', amount: amt, date: dateStr, timestamp: ts,
+      work_ref: `#${cur.workNum} — ${ownerName} / ${cur.vehicle||''}`,
+      description: `Payment Received: ${ownerName}${veh?' / '+veh:''} — #${cur.workNum} — ${wtLabelPlain(cur.workType)}${extra>0?` (incl. ${inr(extra)} surplus)`:''}${opts.note?' · '+opts.note:''}`,
+      by: currentUser.name, auto_entry: false,
+      receipt_urls: JSON.stringify({payment_name: ownerName, payment_vehicle: veh, payment_remarks: opts.note||'', payment_work_key: w._key,
+        payment_other_desc:'', payment_entry_type:'credit', payment_employee:'', payment_bank_charges:0, is_payment_entry:true,
+        payment_via: opts.via, payment_group: group, payment_surplus: extra})
+    }).select('id');
+    if(ins.error) throw new Error(`Work #${cur.workNum}: ledger not saved (${ins.error.message})`);
+    const {error: uErr} = await _sb.from('works').update({total_paid: newPaid, amount: newPaid, remaining_balance: newRem}).eq('id', w._key);
+    if(uErr){
+      const lid = ins.data && ins.data[0] && ins.data[0].id;
+      if(lid) await _sb.from('ledger').delete().eq('id', lid);   // keep ledger and balance in step
+      throw new Error(`Work #${cur.workNum}: balance not updated (${uErr.message}) — nothing was saved for this work`);
+    }
+    done.push(a);
+  }
+  return done;
+}
+
+function _payReadMode(prefix){
+  const mode = document.getElementById(prefix+'_mode').value==='Bank' ? 'Bank' : 'Cash';
+  const bank = document.getElementById(prefix+'_bank').value;
+  const dateIso = document.getElementById(prefix+'_date').value;
+  const note = document.getElementById(prefix+'_note').value.trim();
+  if(mode==='Bank' && !bank){ toast('Select which bank','error'); return null; }
+  if(!dateIso){ toast('Pick the date','error'); return null; }
+  return {mode, bank, dateIso, note};
+}
+function _payResetMode(prefix){
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById(prefix+'_mode').value = 'Cash';
+  document.getElementById(prefix+'_bank').value = '';
+  document.getElementById(prefix+'_bankWrap').style.display = 'none';
+  const d = document.getElementById(prefix+'_date'); d.value = today; d.max = today;
+  document.getElementById(prefix+'_note').value = '';
+}
+async function _afterPayment(){
+  await loadAllData();
+  const pg = document.querySelector('.page.active');
+  if(pg && pg.id==='page-udhari') renderUdhari();
+  if(pg && pg.id==='page-dues') renderDues();
+  renderDashboard(); updateSidebarBadges();
+}
+
+// Same client grouping as Dues by Client (Client ID, else mobile, else name)
+function clientDueRows(clientId, phone, name){
+  const ph = String(phone||'').replace(/\D/g,''), nm = String(name||'').toLowerCase();
+  const key = clientId || ph || nm;
+  const keyOf = (cid, p, n) => cid || String(p||'').replace(/\D/g,'') || String(n||'unknown').toLowerCase();
+  const works = allWorks.filter(w=>w.status!=='pending_verification' && w.status!=='rejected' && keyOf(w.clientId, w.phone, w.ownerName||w.clientName)===key)
+    .map(w=>({kind:'work', ref:w, due: workDueAmt(w), sort: workDateKey(w)||0})).filter(r=>r.due>0);
+  const manual = allManualDues.filter(m=>keyOf(m.clientId, m.phone, m.name)===key && manualDueType(m)==='due' && manualDueBalance(m)>0)
+    .map(m=>({kind:'manual', ref:m, due: manualDueBalance(m), sort: (dateKeyOf(m.date)||dateKeyOf(Number(m.timestamp)||null)||0)*1e5}));
+  return [...works, ...manual].sort((a,b)=>a.sort-b.sort);
+}
+// Spread `amount` over rows in order; anything left after ALL dues is surplus (kept on `surplusWork`, else a new excess entry)
+function buildAllocs(rows, amount, surplusWork, client){
+  const allocs = []; let left = Math.round(amount*100)/100;
+  rows.forEach(r=>{ const take = Math.min(r.due, Math.max(0,left)); if(take>0){ allocs.push(r.kind==='work'?{work:r.ref, amount:take}:{manual:r.ref, amount:take}); left = Math.round((left-take)*100)/100; } });
+  if(left > 0){
+    const sw = surplusWork || [...rows].reverse().find(r=>r.kind==='work')?.ref;
+    if(sw){ const a = allocs.find(x=>x.work && x.work._key===sw._key); if(a){ a.amount += left; a.surplus = left; } else allocs.push({work: sw, amount: left, surplus: left}); }
+    else allocs.push({newExcess: client, amount: left});
+  }
+  return {allocs, surplus: Math.max(0,left)};
+}
+
+// ── Balances: Mark Paid (one work) ──
+let markPaidWorkKey = null, _mpBusy = false;
+function openMarkPaid(key){
+  const w = allWorks.find(x=>x._key===key); if(!w) return;
+  markPaidWorkKey = key;
+  const due = workDueAmt(w);
+  document.getElementById('mp_clientName').innerHTML = `#${esc(w.workNum)} · ${esc(w.ownerName||w.clientName||'')} — ${esc(dedupVeh(w.vehicles||w.vehicle||''))}<br>
+    <span style="font-weight:600;">${esc(wtLabelPlain(w.workType))} · Due now: <span style="color:var(--r);">${inr(due)}</span></span>`;
+  document.getElementById('mp_amount').value = due || '';
+  document.getElementById('mp_amount').removeAttribute('max');
+  mpPreview();
+  _payResetMode('mp');
+  const btn = document.getElementById('mp_save'); btn.disabled = false; btn.textContent = '✅ Save payment';
+  openModal('markPaidModal');
+}
+// This work first, then the client's other dues (oldest first), then surplus
+function mpPlan(){
+  const w = allWorks.find(x=>x._key===markPaidWorkKey); if(!w) return null;
+  const amount = parseFloat(document.getElementById('mp_amount').value)||0;
+  const others = clientDueRows(w.clientId, w.phone, w.ownerName||w.clientName).filter(r=>!(r.kind==='work' && r.ref._key===w._key));
+  const rows = [{kind:'work', ref:w, due: workDueAmt(w)}, ...others];
+  return {w, amount, rows, ...buildAllocs(rows, amount, w, null)};
+}
+function mpPreview(){
+  const el = document.getElementById('mp_preview'); if(!el) return;
+  const p = mpPlan(); if(!p || !(p.amount>0)){ el.innerHTML=''; return; }
+  const otherDue = p.rows.slice(1).reduce((s,r)=>s+r.due,0);
+  const toOthers = p.allocs.filter(a=>!(a.work && a.work._key===p.w._key)).reduce((s,a)=>s+a.amount,0);
+  const parts = [];
+  const self = p.allocs.find(a=>a.work && a.work._key===p.w._key);
+  if(self) parts.push(`<div>✅ ${inr(self.amount-(self.surplus||0))} → this work (#${esc(p.w.workNum)})${self.amount-(self.surplus||0) >= p.rows[0].due-0.5 ? ' — fully paid':''}</div>`);
+  if(toOthers>0) parts.push(`<div>↪ ${inr(toOthers)} → client's other dues: ${p.allocs.filter(a=>!(a.work && a.work._key===p.w._key)).map(a=>a.work?'#'+esc(a.work.workNum):'old due').join(', ')}</div>`);
+  if(p.surplus>0) parts.push(`<div style="color:#16a34a;font-weight:800;">💚 ${inr(p.surplus)} surplus — client paid more than all his dues. Kept as his excess (auto-used on his next work).</div>`);
+  else if(otherDue>0 && p.amount < p.rows[0].due+0.5) parts.push(`<div style="color:var(--gray);">He also has ${inr(otherDue)} due on other works/entries.</div>`);
+  el.innerHTML = parts.join('');
+}
+async function saveMarkPaid(){
+  if(_mpBusy) return;
+  const p = mpPlan(); if(!p) return;
+  const w = p.w, amount = p.amount;
+  if(amount <= 0){ toast('Enter the amount received','error'); return; }
+  const m = _payReadMode('mp'); if(!m) return;
+  _mpBusy = true;
+  const btn = document.getElementById('mp_save'); btn.disabled = true; btn.textContent = '⏳ Saving…';
+  try {
+    await applyDuePayments(p.allocs, {...m, via:'balances'});
+    closeModal('markPaidModal');
+    await _afterPayment();
+    const left = workDueAmt(allWorks.find(x=>x._key===w._key)||w);
+    toast(`✅ ${inr(amount)} received for #${w.workNum} — ${p.surplus>0?inr(p.surplus)+' surplus kept as excess':left>0?inr(left)+' still due':'fully paid'}${p.allocs.length>1&&!p.surplus?' (rest went to his other dues)':''}`,'success');
+  } catch(e){ toast('Not saved: '+e.message,'error'); await loadAllData(); renderUdhari(); }
+  finally { _mpBusy = false; btn.disabled = false; btn.textContent = '✅ Save payment'; }
+}
+
+// ── Dues by Client: one payment spread over all the client's dues (oldest first) ──
+let _dpClient = null, _dpBusy = false;
+// Surplus = paid more than the work's value (kept on the work, auto-offered on the client's next work)
+function renderDuesSurplus(searchRaw){
+  const box = document.getElementById('duesSurplusSection'); if(!box) return;
+  const map = new Map();
+  for(const w of allWorks){
+    if(w.status==='pending_verification'||w.status==='rejected') continue;
+    const ex = (Number(w.totalPaid!=null?w.totalPaid:w.amount)||0) - (Number(w.workValue)||0);
+    if(!((Number(w.workValue)||0) > 0 && ex > 0.5)) continue;
+    const ph = String(w.phone||'').replace(/\D/g,''), key = w.clientId || ph || String(w.ownerName||w.clientName||'').toLowerCase();
+    let c = map.get(key); if(!c){ c = {name: w.ownerName||w.clientName||'—', phone: w.phone||'', clientId: w.clientId||'', works: [], total: 0}; map.set(key, c); }
+    c.works.push({w, ex}); c.total += ex;
+  }
+  let list = [...map.values()];
+  if(searchRaw) list = list.filter(c=>c.name.toLowerCase().includes(searchRaw) || c.phone.includes(searchRaw) || c.clientId.toLowerCase().includes(searchRaw));
+  list.sort((a,b)=>Math.max(...b.works.map(x=>workDateKey(x.w)||0)) - Math.max(...a.works.map(x=>workDateKey(x.w)||0)));
+  if(!list.length){ box.innerHTML = ''; return; }
+  const tot = list.reduce((s,c)=>s+c.total,0);
+  box.innerHTML = `<div class="card" style="margin-top:18px;">
+    <div class="sh" style="flex-wrap:wrap;gap:8px;">
+      <div class="card-title" style="margin:0;">💚 Surplus paid <span style="font-weight:400;font-size:.78rem;color:var(--gray);">— clients who paid more than due on works</span></div>
+      <span style="color:var(--g);font-weight:700;font-size:.8rem;">Total surplus: ${inr(tot)}</span>
+    </div>
+    ${list.map(c=>`<div style="border:1.5px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px 14px;margin-top:8px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
+      <div><strong>${esc(c.name)}</strong> ${c.clientId?`<span class="badge bb" style="font-size:.66rem;">${esc(c.clientId)}</span>`:''}
+        <div style="font-size:.76rem;color:var(--gray);margin-top:3px;">${c.phone?'📱 '+esc(c.phone)+' · ':''}${c.works.map(x=>`<a style="cursor:pointer;color:var(--p);font-weight:700;" onclick="viewWork('${x.w._key}')">#${esc(x.w.workNum)}</a> +${inr(x.ex)}`).join(' · ')}</div></div>
+      <div style="text-align:right;"><div style="font-size:.66rem;font-weight:700;color:var(--text3);text-transform:uppercase;">Surplus</div>
+        <div style="font-size:1.1rem;font-weight:800;color:var(--g);font-family:var(--font-num);">+${inr(c.total)}</div></div>
+    </div>`).join('')}
+    <div style="font-size:.74rem;color:var(--gray);margin-top:8px;">Surplus is taken off the client's other dues automatically, and is offered when you add his next work.</div>
+  </div>`;
+}
+function openDuesPayment(idx){
+  const c = (window._duesClients||[])[idx]; if(!c) return;
+  // exactly the items shown on this client's card
+  const wk = new Set(c.works.map(w=>w._key)), mk = new Set((c.manualEntries||[]).map(m=>m._key));
+  const rows = [
+    ...allWorks.filter(w=>wk.has(w._key)).map(w=>({kind:'work', ref:w, due: workDueAmt(w), sort: workDateKey(w)||0})).filter(r=>r.due>0),
+    ...allManualDues.filter(m=>mk.has(m._key) && manualDueType(m)==='due' && manualDueBalance(m)>0)
+      .map(m=>({kind:'manual', ref:m, due: manualDueBalance(m), sort: (dateKeyOf(m.date)||dateKeyOf(Number(m.timestamp)||null)||0)*1e5}))
+  ].sort((a,b)=>a.sort-b.sort);
+  if(!rows.length){ toast('Nothing due for this client','warn'); return; }
+  _dpClient = {c, rows};
+  const total = rows.reduce((s,r)=>s+r.due,0);
+  document.getElementById('dp_info').innerHTML = `<strong>${esc(c.name)}</strong>${c.phone?' · 📱 '+esc(c.phone):''}${c.clientId?' · '+esc(c.clientId):''}<br>
+    Due on ${rows.length} item${rows.length>1?'s':''}: <strong style="color:var(--r);">${inr(total)}</strong>
+    ${c.excess>0?`<div style="font-size:.76rem;color:#16a34a;margin-top:3px;">This client also has ${inr(c.excess)} excess on other works (shown as "net" on the card). It is not used here.</div>`:''}`;
+  document.getElementById('dp_amount').value = '';
+  document.getElementById('dp_amount').removeAttribute('max');
+  _payResetMode('dp');
+  document.getElementById('dp_rows').innerHTML = rows.map((r,i)=>{
+    const label = r.kind==='work'
+      ? `<strong>#${esc(r.ref.workNum)}</strong> ${esc(wtLabelPlain(r.ref.workType))} · ${esc(dedupVeh(r.ref.vehicles||r.ref.vehicle||''))}`
+      : `<strong>Old due</strong> ${esc(r.ref.note||'')}`;
+    const dt = r.kind==='work' ? (r.ref.date||'') : (r.ref.date||'');
+    return `<tr><td style="font-size:.8rem;">${label}<div style="font-size:.7rem;color:var(--gray);">${esc(fmtDate(dt))}</div></td>
+      <td style="font-weight:700;color:var(--r);white-space:nowrap;">${inr(r.due)}</td>
+      <td><input type="number" class="dp-apply" data-i="${i}" min="0" max="${r.due}" value="" oninput="dpUpdateTotals()" style="width:105px;padding:6px 8px;border:1.5px solid var(--grayb);border-radius:7px;"/></td>
+      <td class="dp-left" data-i="${i}" style="font-size:.8rem;white-space:nowrap;">${inr(r.due)}</td></tr>`;
+  }).join('');
+  dpUpdateTotals();
+  const btn = document.getElementById('dp_save'); btn.disabled = false; btn.textContent = '✅ Save payment';
+  openModal('duesPayModal');
+}
+// amount typed → spread oldest first
+function dpAutoSpread(){
+  if(!_dpClient) return;
+  let left = parseFloat(document.getElementById('dp_amount').value)||0;
+  document.querySelectorAll('#dp_rows .dp-apply').forEach(inp=>{
+    const r = _dpClient.rows[+inp.dataset.i];
+    const take = Math.min(r.due, Math.max(0, left));
+    inp.value = take > 0 ? Math.round(take*100)/100 : '';
+    left -= take;
+  });
+  dpUpdateTotals();
+}
+function dpUpdateTotals(){
+  if(!_dpClient) return;
+  const amount = parseFloat(document.getElementById('dp_amount').value)||0;
+  let applied = 0, bad = false;
+  document.querySelectorAll('#dp_rows .dp-apply').forEach(inp=>{
+    const r = _dpClient.rows[+inp.dataset.i];
+    const v = parseFloat(inp.value)||0;
+    applied += v;
+    const over = v > r.due + 0.5 || v < 0;
+    if(over) bad = true;
+    inp.style.borderColor = over ? 'var(--r)' : (v>0 ? '#6ee7b7' : 'var(--grayb)');
+    const cell = document.querySelector(`#dp_rows .dp-left[data-i="${inp.dataset.i}"]`);
+    if(cell) cell.innerHTML = over ? '<span style="color:var(--r);font-weight:700;">more than due</span>'
+      : (r.due - v <= 0.5 ? '<span style="color:var(--g);font-weight:700;">✅ cleared</span>' : inr(r.due - v));
+  });
+  applied = Math.round(applied*100)/100;
+  const diff = Math.round((amount - applied)*100)/100;
+  const st = document.getElementById('dp_status');
+  const allCleared = [...document.querySelectorAll('#dp_rows .dp-apply')].every(inp=>(parseFloat(inp.value)||0) >= _dpClient.rows[+inp.dataset.i].due - 0.5);
+  st.innerHTML = !amount ? '<span style="color:var(--gray);">Enter the amount received — it is spread over the oldest dues first. You can change the split below.</span>'
+    : bad ? '<span style="color:var(--r);font-weight:700;">One item has more than its due.</span>'
+    : diff > 0.5 && allCleared ? `<span style="color:#16a34a;font-weight:800;">✅ All dues cleared · 💚 ${inr(diff)} surplus — kept as his excess</span>`
+    : Math.abs(diff) <= 0.5 ? `<span style="color:var(--g);font-weight:700;">✅ ${inr(applied)} split over ${document.querySelectorAll('#dp_rows .dp-apply').length?[...document.querySelectorAll('#dp_rows .dp-apply')].filter(i=>(parseFloat(i.value)||0)>0).length:0} item(s)</span>`
+    : diff > 0 ? `<span style="color:#b45309;font-weight:700;">${inr(diff)} not split yet${amount > _dpClient.rows.reduce((s,r)=>s+r.due,0)+0.5?' — clear every due first; only what is left after that is kept as surplus':''}</span>`
+    : `<span style="color:var(--r);font-weight:700;">Split is ${inr(-diff)} more than the amount received</span>`;
+  return {amount, applied, bad, diff, allCleared};
+}
+async function saveDuesPayment(){
+  if(_dpBusy || !_dpClient) return;
+  const t = dpUpdateTotals();
+  if(!(t.amount > 0)){ toast('Enter the amount received','error'); return; }
+  if(t.bad){ toast('One item has more than its due','error'); return; }
+  if(t.diff < -0.5){ toast('The split is more than the amount received','error'); return; }
+  if(t.diff > 0.5 && !t.allCleared){ toast(`Surplus is only allowed after all dues are paid — split the remaining ${inr(t.diff)} first`,'error'); return; }
+  const m = _payReadMode('dp'); if(!m) return;
+  const allocs = [];
+  document.querySelectorAll('#dp_rows .dp-apply').forEach(inp=>{
+    const v = parseFloat(inp.value)||0; if(v<=0) return;
+    const r = _dpClient.rows[+inp.dataset.i];
+    allocs.push(r.kind==='work' ? {work: r.ref, amount: v} : {manual: r.ref, amount: v});
+  });
+  const surplus = t.diff > 0.5 ? Math.round(t.diff*100)/100 : 0;
+  if(surplus){   // after all dues: kept on his newest work (shows as excess there), else as a new excess entry
+    const newest = [..._dpClient.rows].reverse().find(r=>r.kind==='work');
+    if(newest){ const a = allocs.find(x=>x.work && x.work._key===newest.ref._key); if(a){ a.amount += surplus; a.surplus = surplus; } else allocs.push({work: newest.ref, amount: surplus, surplus}); }
+    else allocs.push({newExcess: _dpClient.c, amount: surplus});
+  }
+  _dpBusy = true;
+  const btn = document.getElementById('dp_save'); btn.disabled = true; btn.textContent = '⏳ Saving…';
+  const done = [];
+  try {
+    await applyDuePayments(allocs, {...m, via:'dues'}, done);
+    closeModal('duesPayModal');
+    await _afterPayment();
+    toast(`✅ ${inr(t.amount)} received from ${_dpClient.c.name} — split over ${done.length} item(s)${surplus?' · '+inr(surplus)+' surplus kept as excess':''}`,'success');
+  } catch(e){
+    toast('Stopped: '+e.message+(done.length?` (${done.length} item(s) before it were saved)`:''),'error');
+    await _afterPayment();
+  } finally { _dpBusy = false; btn.disabled = false; btn.textContent = '✅ Save payment'; }
+}
+
 // ── Edit Work VW row helpers ──
 const EW_WORK_TYPES = [
   {val:'NewRegistration',label:'🆕 New Registration'},{val:'TempRegistration',label:'📋 Temp Registration'},
@@ -11181,13 +11472,15 @@ function renderDues() {
   `;
 
   renderManualEntriesSection(searchRaw);
+  renderDuesSurplus(searchRaw);
   const container = document.getElementById('duesClientList');
   if(!clients.length) {
     container.innerHTML=`<div class="card" style="text-align:center;padding:40px;color:var(--gray);font-size:.95rem;">🎉 No entries found${searchRaw?' matching your search':''}!</div>`;
     return;
   }
 
-  container.innerHTML = clients.map(c => {
+  window._duesClients = clients;
+  container.innerHTML = clients.map((c, _ci) => {
     const worksCount = c.works.length;
     const manualCount = c.manualEntries.length;
     const subtext = [];
@@ -11224,6 +11517,7 @@ function renderDues() {
           </div>
           <div style="display:flex;gap:6px;">
             ${c.phone?`<button class="btn btn-sm btn-success" onclick="event.stopPropagation();window.open('https://wa.me/91${c.phone.replace(/\D/g,'')}?text=${encodeURIComponent('Hello '+c.name+', your pending dues amount is ₹'+c.totalDue.toLocaleString('en-IN')+'. Please clear your dues at Nandan Legal Services. Thank you.')}','_blank')" title="WhatsApp">📱</button>`:''}
+            <button class="btn btn-sm" style="background:#16a34a;color:#fff;" onclick="openDuesPayment(${_ci})">💰 Receive</button>
             <button class="btn btn-sm btn-primary" onclick="showClientDuesDetail(${JSON.stringify(c).replace(/"/g,'&quot;')})">👁️ View</button>
           </div>
         </div>
