@@ -4392,6 +4392,18 @@ async function _loadAllDataNow() {
     allImported = _wAll.filter(isImportedWork);
     allWorks = allImported.length ? _wAll.filter(w => !isImportedWork(w)) : _wAll; }
   allStaff = (sData.data||[]).map(r=>({...toCamel(r),_key:r.id}));
+  // Role changed by the owner while this person is logged in → apply it now (it used to stay until they logged out)
+  try {
+    if(currentUser && !currentUser.isCreator && currentUser.role!=='creator'){
+      const me = allStaff.find(x=>x._key===(currentUser.uid||currentUser.id||currentUser.key));
+      if(me && me.role && me.role!==currentUser.role){
+        currentUser.role = me.role;
+        try{ const ss = JSON.parse(localStorage.getItem('nl_session')||'null'); if(ss){ ss.role = me.role; localStorage.setItem('nl_session', JSON.stringify(ss)); } }catch(e){}
+        toast('Your role was changed to '+me.role+' — reloading…','warn');
+        setTimeout(()=>location.reload(), 1500);
+      }
+    }
+  } catch(e){ console.warn('role sync', e); }
   allLedger = lData.map(camelRow);
   // ---- Self-heal cached total_paid against the ledger (source of truth) ----
   // total_paid is a cached running total that can drift (e.g. legacy add/delete cycles).
@@ -14411,7 +14423,7 @@ async function renderAccessLog(){
   const actionLabels = {
     DELETE_WORK:'🗑️ Work Deleted', REJECT_WORK:'🚫 Work Rejected (removed)', EDIT_WORK:'✏️ Work Edited',
     DELETE_PAYMENT:'🗑️ Payment Deleted', DELETE_RTO:'🗑️ RTO Spend Deleted', EDIT_RTO:'✏️ RTO Spend Edited',
-    CREATOR_DELETE_LEDGER:'🗑️ Ledger Entry Deleted', DELETE_MANUAL_DUE:'🗑️ Manual Due / Excess Deleted',
+    CREATOR_DELETE_LEDGER:'🗑️ Ledger Entry Deleted', DELETE_MANUAL_DUE:'🗑️ Manual Due / Excess Deleted', EDIT_STAFF_ROLE:'👤 Staff Role Changed',
     RECALC_PAID:'🔄 Paid Amount Recalculated', WRITE_OFF:'✂️ Write-off Given', EXCEL_IMPORT:'📤 Excel Import', EXCEL_IMPORT_UNDO:'↩️ Excel Import Undone'
   };
   const isDel = a => a.startsWith('DELETE') || a==='REJECT_WORK' || a==='CREATOR_DELETE_LEDGER' || a==='EXCEL_IMPORT_UNDO';
@@ -14536,13 +14548,18 @@ async function saveEditStaff() {
     try { existingDocs = JSON.parse(s?.documents||'[]'); } catch(e) {}
     const allDocs = [...existingDocs, ...newUrls];
 
-    await _sb.from('staff').update({
+    // Check the result: before, a refused update (e.g. a database rule) still showed "updated"
+    const {data: updRows, error: updErr} = await _sb.from('staff').update({
       role,
       base_salary: salary,
       documents: JSON.stringify(allDocs)
-    }).eq('id', key);
+    }).eq('id', key).select('id, role');
+    if(updErr) throw updErr;
+    if(!updRows || !updRows.length) throw new Error('The database did not allow this change (no row was updated). The staff table needs a rule that lets the owner edit other staff — see the SQL fix.');
+    if(updRows[0].role !== role) throw new Error('The database kept the old role ('+updRows[0].role+').');
+    if(s && s.role !== role) auditLog('EDIT_STAFF_ROLE', {staffName: s.name, email: s.email, from: s.role, to: role});
 
-    toast('Staff updated! ✅','success');
+    toast(`Staff updated! ✅${s && s.role!==role ? ' Role is now '+role+' — it applies on their device within a minute.' : ''}`,'success');
     closeModal('editStaffModal');
     await loadAllData();
     renderManageStaff();
