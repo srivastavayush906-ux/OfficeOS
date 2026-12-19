@@ -8228,7 +8228,8 @@ function computeClientLedger(works, manualEntries){
       if(pv && vehSet.has(pv)) belongs=true;
     }
     if(!belongs) return;
-    credCands.push({ ts:chParseDate(l.date), tb:Number(l.timestamp)||0, date:l.date, bank:l.bank||'', amount:applied, linkedKey, ledgerKey:l._key });
+    credCands.push({ ts:chParseDate(l.date), tb:Number(l.timestamp)||0, date:l.date, bank:l.bank||'', amount:applied, linkedKey, ledgerKey:l._key,
+      grp: meta.payment_group ? 'G:'+meta.payment_group : (linkedKey ? 'D:'+(l.date||'')+'|'+(l.bank||'') : '') });
   });
 
   // Reconcile received to the AUTHORITATIVE applied total = Σ(work.total_paid).
@@ -8248,12 +8249,23 @@ function computeClientLedger(works, manualEntries){
     return (a.tb||0)-(b.tb||0);
   });
   let runC=0;
+  const _grpRow = new Map();   // one client payment split over several works → one statement line
   cand.forEach(c=>{
     if(runC + c.amount <= authApplied + 0.5){
       runC += c.amount;
-      entries.push({ kind:'credit', ts:c.ts, tb:c.tb, date:c.date, bank:c.bank, amount:c.amount, linkedKey:c.linkedKey, ledgerKey:c.ledgerKey });
+      const g = c.grp && _grpRow.get(c.grp);
+      if(g){
+        g.amount = Math.round((g.amount + c.amount)*100)/100;
+        g.parts.push({linkedKey:c.linkedKey, amount:c.amount});
+        if(c.ts < g.ts || (c.ts===g.ts && c.tb < g.tb)){ g.ts=c.ts; g.tb=c.tb; g.date=c.date; }
+        return;
+      }
+      const row = { kind:'credit', ts:c.ts, tb:c.tb, date:c.date, bank:c.bank, amount:c.amount, linkedKey:c.linkedKey, ledgerKey:c.ledgerKey, parts:[{linkedKey:c.linkedKey, amount:c.amount}] };
+      if(c.grp) _grpRow.set(c.grp, row);
+      entries.push(row);
     }
   });
+  entries.forEach(e=>{ if(e.kind==='credit' && e.parts && e.parts.length>1) e.linkedKey = ''; });
 
   entries.sort((a,b)=>{
     const ax=isNaN(a.ts)?Infinity:a.ts, bx=isNaN(b.ts)?Infinity:b.ts;
@@ -8313,7 +8325,10 @@ function chLedgerHTML(data, vehFilter, ctx){
     const vf=vehFilter.toUpperCase();
     view=data.entries.filter(e=>e.kind==='debit' && String(e.vehicles).toUpperCase().split(',').map(s=>s.trim()).includes(vf));
     const keysInView=new Set(view.map(e=>e.key));
-    view=view.concat(data.entries.filter(e=>e.kind==='credit' && e.linkedKey && keysInView.has(e.linkedKey)));
+    view=view.concat(data.entries.filter(e=>e.kind==='credit').map(e=>{
+      const amt = (e.parts||[{linkedKey:e.linkedKey, amount:e.amount}]).filter(p=>p.linkedKey && keysInView.has(p.linkedKey)).reduce((s,p)=>s+p.amount,0);
+      return amt>0 ? {...e, amount: amt} : null;
+    }).filter(Boolean));
     view.sort((a,b)=>{const ax=isNaN(a.ts)?Infinity:a.ts,bx=isNaN(b.ts)?Infinity:b.ts;return ax!==bx?ax-bx:(a.tb||0)-(b.tb||0);});
     let b=0; view.forEach(e=>{b+=(e.kind==='debit'?e.amount:-e.amount);e.vbal=b;});
   }
@@ -10438,20 +10453,34 @@ function renderDuesSurplus(searchRaw){
   if(searchRaw) list = list.filter(c=>c.name.toLowerCase().includes(searchRaw) || c.phone.includes(searchRaw) || c.clientId.toLowerCase().includes(searchRaw));
   list.sort((a,b)=>Math.max(...b.works.map(x=>workDateKey(x.w)||0)) - Math.max(...a.works.map(x=>workDateKey(x.w)||0)));
   if(!list.length){ box.innerHTML = ''; return; }
+  window._surplusClients = list;
   const tot = list.reduce((s,c)=>s+c.total,0);
   box.innerHTML = `<div class="card" style="margin-top:18px;">
     <div class="sh" style="flex-wrap:wrap;gap:8px;">
       <div class="card-title" style="margin:0;">💚 Surplus paid <span style="font-weight:400;font-size:.78rem;color:var(--gray);">— clients who paid more than due on works</span></div>
       <span style="color:var(--g);font-weight:700;font-size:.8rem;">Total surplus: ${inr(tot)}</span>
     </div>
-    ${list.map(c=>`<div style="border:1.5px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px 14px;margin-top:8px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
+    ${list.map((c,_si)=>`<div style="border:1.5px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px 14px;margin-top:8px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
       <div><strong>${esc(c.name)}</strong> ${c.clientId?`<span class="badge bb" style="font-size:.66rem;">${esc(c.clientId)}</span>`:''}
         <div style="font-size:.76rem;color:var(--gray);margin-top:3px;">${c.phone?'📱 '+esc(c.phone)+' · ':''}${c.works.map(x=>`<a style="cursor:pointer;color:var(--p);font-weight:700;" onclick="viewWork('${x.w._key}')">#${esc(x.w.workNum)}</a> +${inr(x.ex)}`).join(' · ')}</div></div>
-      <div style="text-align:right;"><div style="font-size:.66rem;font-weight:700;color:var(--text3);text-transform:uppercase;">Surplus</div>
-        <div style="font-size:1.1rem;font-weight:800;color:var(--g);font-family:var(--font-num);">+${inr(c.total)}</div></div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="text-align:right;"><div style="font-size:.66rem;font-weight:700;color:var(--text3);text-transform:uppercase;">Surplus</div>
+          <div style="font-size:1.1rem;font-weight:800;color:var(--g);font-family:var(--font-num);">+${inr(c.total)}</div></div>
+        <button class="btn btn-sm btn-primary" onclick="viewSurplusClient(${_si})">👁️ View</button>
+      </div>
     </div>`).join('')}
     <div style="font-size:.74rem;color:var(--gray);margin-top:8px;">Surplus is taken off the client's other dues automatically, and is offered when you add his next work.</div>
   </div>`;
+}
+// Full statement (all past debits & credits) for a surplus client — same window as the dues "View"
+function viewSurplusClient(idx){
+  const s = (window._surplusClients||[])[idx]; if(!s) return;
+  const ph = String(s.phone||'').replace(/\D/g,''), nm = String(s.name||'').toLowerCase();
+  const manualEntries = allManualDues.filter(m=>{
+    const mp = String(m.phone||'').replace(/\D/g,'');
+    return ((s.clientId && m.clientId===s.clientId) || (ph && mp===ph) || String(m.name||'').toLowerCase()===nm) && manualDueBalance(m)>0;
+  });
+  showClientDuesDetail({name: s.name, phone: s.phone, clientId: s.clientId, works: s.works.map(x=>x.w), manualEntries, totalDue: 0});
 }
 function openDuesPayment(idx){
   const c = (window._duesClients||[])[idx]; if(!c) return;
@@ -11192,6 +11221,65 @@ function compressImage(file, maxW=1200, maxH=1200, quality=0.65) {
   });
 }
 
+
+// ============================================================
+// ONE CLIENT PAYMENT = ONE LINE on screen
+// A payment split over several works is saved as one ledger row per work (so every work's
+// balance is right), but the statement, Bank Ledger and Cash in Hand show it as ONE line
+// with the full amount. Rows are joined when they share a payment group (new payments), or —
+// for older payments — when they are client payments of the same client, same day, same account.
+// Display only: nothing in the database is changed.
+// ============================================================
+const _payGroupCache = new WeakMap();
+function ledgerPayGroupKey(l){
+  if(!l || l.type!=='credit') return '';
+  const c = _payGroupCache.get(l);
+  if(c && c.src===l.receiptUrls && c.ref===l.workRef) return c.key;
+  let meta = {}; const raw = l.receiptUrls||'';
+  if(raw.includes('payment_')) { try{ meta = JSON.parse(raw)||{}; }catch(e){} }
+  let key = '';
+  if(meta.payment_group) key = 'G:'+meta.payment_group;
+  else {
+    const m = /^#(\d+) — (.*?)(?: \/ .*)?$/.exec(String(l.workRef||''));
+    const workLinked = (meta.is_payment_entry && meta.payment_work_key) || m;
+    if(workLinked){
+      const name = String(meta.payment_name || (m && m[2]) || '').trim().toLowerCase();
+      if(name) key = 'L:'+(l.date||'')+'|'+(l.bank||'')+'|'+name;
+    }
+  }
+  _payGroupCache.set(l, {src: l.receiptUrls, ref: l.workRef, key});
+  return key;
+}
+// sorted (oldest first) ledger rows → rows where split payments are joined; joined rows get _parts
+function mergePaymentRows(sorted){
+  const out = [], open = new Map();
+  for(const e of sorted){
+    const k = ledgerPayGroupKey(e);
+    const g = k && open.get(k);
+    if(g){ g._parts.push(e); g.amount = Math.round(((Number(g.amount)||0) + (Number(e.amount)||0))*100)/100; continue; }
+    const row = k ? {...e, _parts:[e]} : e;
+    if(k) open.set(k, row);
+    out.push(row);
+  }
+  out.forEach(r=>{ if(r._parts && r._parts.length < 2) delete r._parts; });
+  return out;
+}
+function mergedPaymentDesc(r){
+  const p = r._parts; if(!p) return r.description||'—';
+  let name = '';
+  for(const x of p){
+    let meta = {}; try{ meta = JSON.parse(x.receiptUrls||'{}')||{}; }catch(e){}
+    name = meta.payment_name || (/^(?:#\d+|Old due|Client surplus) — (.*?)(?: \/ .*)?$/.exec(String(x.workRef||''))||[])[1] || '';
+    if(name) break;
+  }
+  return `Payment received${name?': '+name:''}`;
+}
+function mergedPaymentSplitHtml(r, withDelete){
+  return r._parts.map(x=>{ const m = /^#(\d+)/.exec(String(x.workRef||''));
+    return `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:.74rem;padding:2px 0;">
+      <span>${m?'#'+m[1]:esc(x.workRef||'Old due')} · ${inr(x.amount||0)}</span>
+      ${withDelete?`<button class="btn btn-sm" style="background:var(--r);color:#fff;padding:1px 6px;font-size:.66rem;" onclick="creatorDeleteLedgerEntry('${x._key}')" title="Creator delete this part">🗑️</button>`:''}</div>`; }).join('');
+}
 // ============================================================
 // BANK LEDGER
 // ============================================================
@@ -11232,9 +11320,11 @@ function renderLedger(){
   const tbody=document.getElementById('ledgerBody');
   if(!sorted.length){tbody.innerHTML=`<tr><td colspan="7" class="nd">No entries for ${currentLedgerBank}</td></tr>`;return;}
 
+  // One client payment split over several works → one line
+  const merged = mergePaymentRows(sorted);
   // Calculate running balance (ascending order)
   let runBal = 0;
-  sorted.forEach(e => {
+  merged.forEach(e => {
     if(e.type==='opening') runBal += (e.amount||0);
     else if(e.type==='credit') runBal += (e.amount||0);
     else if(e.type==='debit') runBal -= (e.amount||0);
@@ -11247,16 +11337,16 @@ function renderLedger(){
   if(actionHeader) actionHeader.style.display = isCreator ? '' : 'none';
 
   // Display in reverse (newest first) but with running balance
-  const display = [...sorted].reverse();
+  const display = [...merged].reverse();
   tbody.innerHTML=display.map(e=>`<tr>
     <td style="font-size:.78rem;white-space:nowrap;">${fmtDate(e.date)}${e.autoEntry?` <span class="badge bgr" style="font-size:.6rem;">auto</span>`:''}</td>
     <td><span class="badge ${e.type==='credit'?'bg':e.type==='debit'?'br':'bgr'}">${e.type==='opening'?'Opening':e.type==='credit'?'↑ Credit':'↓ Debit'}</span></td>
     <td style="font-weight:800;color:${e.type==='credit'?'var(--g)':e.type==='debit'?'var(--r)':'#374151'};">${inr(e.amount||0)}</td>
     <td style="font-family:var(--font-num);font-size:.8rem;font-weight:700;color:${e._runBal>=0?'var(--p)':'var(--r)'};">${inr(e._runBal)}</td>
-    <td style="font-size:.78rem;color:var(--gray);">${esc(e.workRef||'—')}</td>
-    <td style="font-size:.82rem;">${esc((e.description||'—').slice(0,50))}</td>
+    <td style="font-size:.78rem;color:var(--gray);">${e._parts ? e._parts.map(x=>(/^#\d+/.exec(String(x.workRef||''))||['Old due'])[0]).map(esc).join(', ') : esc(e.workRef||'—')}</td>
+    <td style="font-size:.82rem;">${e._parts ? `${esc(mergedPaymentDesc(e))}<details style="margin-top:2px;"><summary style="cursor:pointer;font-size:.72rem;color:var(--gray);">adjusted on ${e._parts.length} works</summary>${mergedPaymentSplitHtml(e, isCreator)}</details>` : esc((e.description||'—').slice(0,50))}</td>
     <td style="font-size:.78rem;">${esc(e.by||'—')}</td>
-    ${isCreator ? `<td><button class="btn btn-sm" style="background:var(--r);color:#fff;padding:3px 8px;font-size:.7rem;" onclick="creatorDeleteLedgerEntry('${e._key}')" title="Creator delete">🗑️</button></td>` : ''}
+    ${isCreator ? `<td>${e._parts ? '<span style="font-size:.68rem;color:var(--gray);">see parts</span>' : `<button class="btn btn-sm" style="background:var(--r);color:#fff;padding:3px 8px;font-size:.7rem;" onclick="creatorDeleteLedgerEntry('${e._key}')" title="Creator delete">🗑️</button>`}</td>` : ''}
   </tr>`).join('');
 }
 
@@ -15603,10 +15693,10 @@ function renderCashTracker(){
     .map(l=>({l, k: parseDateKeyCash(l.date)}))
     .sort((a,b)=> (a.k !== b.k) ? a.k - b.k : (a.l.timestamp||0) - (b.l.timestamp||0))
     .map(x=>x.l);
-  txns.forEach(e=>{
+  mergePaymentRows(txns).forEach(e=>{
     if(e.type==='credit') balance+=e.amount||0;
     else if(e.type==='debit') balance-=e.amount||0;
-    rows.push({date:e.date,type:e.type,amount:e.amount||0,desc:e.description||'—',balance,by:e.by||'—',auto:e.autoEntry});
+    rows.push({date:e.date,type:e.type,amount:e.amount||0,desc:e._parts?mergedPaymentDesc(e)+' (adjusted on '+e._parts.length+' works)':(e.description||'—'),balance,by:e.by||'—',auto:e.autoEntry});
   });
 
   const totalIn = txns.filter(e=>e.type==='credit').reduce((s,e)=>s+(e.amount||0),0);
