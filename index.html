@@ -8229,7 +8229,7 @@ function computeClientLedger(works, manualEntries){
     }
     if(!belongs) return;
     credCands.push({ ts:chParseDate(l.date), tb:Number(l.timestamp)||0, date:l.date, bank:l.bank||'', amount:applied, linkedKey, ledgerKey:l._key,
-      grp: meta.payment_group ? 'G:'+meta.payment_group : (linkedKey ? 'D:'+(l.date||'')+'|'+(l.bank||'') : '') });
+      grp: (meta.payment_group && meta.payment_via==='dues') ? 'G:'+meta.payment_group : '' });
   });
 
   // Reconcile received to the AUTHORITATIVE applied total = Σ(work.total_paid).
@@ -11224,10 +11224,10 @@ function compressImage(file, maxW=1200, maxH=1200, quality=0.65) {
 
 // ============================================================
 // ONE CLIENT PAYMENT = ONE LINE on screen
-// A payment split over several works is saved as one ledger row per work (so every work's
-// balance is right), but the statement, Bank Ledger and Cash in Hand show it as ONE line
-// with the full amount. Rows are joined when they share a payment group (new payments), or —
-// for older payments — when they are client payments of the same client, same day, same account.
+// A payment received in Dues by Client → "Receive" and split over several works is saved as
+// one ledger row per work (so every work's balance is right), but the statement, Bank Ledger
+// and Cash in Hand show it as ONE line with the full amount. ONLY those payments are joined —
+// normal payments (New Work, Payments page, Balances Mark Paid, older entries) are never joined.
 // Display only: nothing in the database is changed.
 // ============================================================
 const _payGroupCache = new WeakMap();
@@ -11237,16 +11237,8 @@ function ledgerPayGroupKey(l){
   if(c && c.src===l.receiptUrls && c.ref===l.workRef) return c.key;
   let meta = {}; const raw = l.receiptUrls||'';
   if(raw.includes('payment_')) { try{ meta = JSON.parse(raw)||{}; }catch(e){} }
-  let key = '';
-  if(meta.payment_group) key = 'G:'+meta.payment_group;
-  else {
-    const m = /^#(\d+) — (.*?)(?: \/ .*)?$/.exec(String(l.workRef||''));
-    const workLinked = (meta.is_payment_entry && meta.payment_work_key) || m;
-    if(workLinked){
-      const name = String(meta.payment_name || (m && m[2]) || '').trim().toLowerCase();
-      if(name) key = 'L:'+(l.date||'')+'|'+(l.bank||'')+'|'+name;
-    }
-  }
+  // only payments received through Dues by Client → "Receive" are joined; every other payment stays its own line
+  const key = (meta.payment_group && meta.payment_via==='dues') ? 'G:'+meta.payment_group : '';
   _payGroupCache.set(l, {src: l.receiptUrls, ref: l.workRef, key});
   return key;
 }
