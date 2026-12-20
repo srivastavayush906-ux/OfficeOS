@@ -3636,10 +3636,9 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
     <div id="qt_expiring" style="font-size:.78rem;margin-bottom:10px;"></div>
     <div id="qt_rows"></div>
     <button type="button" class="btn btn-sm btn-outline" onclick="qtAddRow()">➕ Add work</button>
-    <div class="g2" style="margin-top:12px;">
-      <div class="field"><label>Discount (₹)</label><input type="number" id="qt_discount" min="0" placeholder="optional" oninput="qtTotals()"/></div>
-      <div class="field"><label>Notes</label><input type="text" id="qt_notes" placeholder="optional"/></div>
-    </div>
+    <div class="field" style="margin-top:12px;"><label>Remarks <span style="font-weight:400;">(optional — printed on the quotation)</span></label>
+      <textarea id="qt_notes" rows="3" placeholder="e.g. Includes permit, fitness and tax for all 3 vehicles · documents to be given by client · work in 7 days" style="width:100%;padding:9px 11px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.86rem;resize:vertical;font-family:inherit;"></textarea></div>
+    <div class="field" style="max-width:240px;"><label>Discount (₹)</label><input type="number" id="qt_discount" min="0" placeholder="optional" oninput="qtTotals()"/></div>
     <div id="qt_totals" style="text-align:right;font-size:.88rem;margin:4px 0 10px;"></div>
     <div class="md-foot">
       <button class="btn btn-gray" onclick="closeModal('quoteModal')">Cancel</button>
@@ -8658,6 +8657,7 @@ function printClientStatement(ctx){
 // ============================================================
 function viewWork(key){
   const w=allWorks.find(x=>x._key===key);
+  { const _t = document.getElementById('workDetailTitle'); if(_t) _t.textContent = 'Work Details'; }
   if(!w){ const iw = (allImported||[]).find(x=>x._key===key); if(iw) viewImportedRecord(iw);
     else if(String(key).startsWith('veh:')) openVehicleModal(String(key).slice(4));
     return; }
@@ -10569,6 +10569,12 @@ function workWriteOffs(w){
   if(!raw.includes('writeOffs')) return [];
   try{ const ex = JSON.parse(raw)||{}; return Array.isArray(ex.writeOffs) ? ex.writeOffs : []; }catch(e){ return []; }
 }
+// Mouse wheel / touchpad scroll over a focused number box changed its value (5000 → 4796).
+// Now scrolling just scrolls the page; the number stays as typed. Applies to every number box.
+document.addEventListener('wheel', e=>{
+  const a = document.activeElement;
+  if(a && a.tagName==='INPUT' && a.type==='number' && (e.target===a || a.contains(e.target))) a.blur();
+}, {passive:true, capture:true});
 function _payReadMode(prefix){
   const mode = document.getElementById(prefix+'_mode').value==='Bank' ? 'Bank' : 'Cash';
   const bank = document.getElementById(prefix+'_bank').value;
@@ -11550,7 +11556,7 @@ function chQuotesHTML(phone, cid, name){
       return `<tr>
         <td style="font-family:var(--font-num);font-weight:800;white-space:nowrap;">${esc(q.quoteNo)}</td>
         <td style="white-space:nowrap;">${esc(fmtDate(q.date||''))}</td>
-        <td style="font-size:.78rem;">${what||'—'}</td>
+        <td style="font-size:.78rem;">${what||'—'}${q.notes?`<div style="font-size:.7rem;color:var(--gray);margin-top:2px;" title="${esc(q.notes)}">📝 ${esc(q.notes.length>70?q.notes.slice(0,70)+'…':q.notes)}</div>`:''}</td>
         <td style="text-align:right;font-family:var(--font-num);font-weight:800;">${inr(Number(q.total)||0)}</td>
         <td><select onchange="setQuoteStatus('${q._key}',this.value)" style="padding:4px 6px;border:1px solid var(--grayb);border-radius:6px;font-size:.76rem;">${QUOTE_STATUSES.map(s=>`<option${s===(q.status||'Draft')?' selected':''}>${s}</option>`).join('')}</select>${q.convertedWork?`<div style="font-size:.66rem;color:var(--g);">→ Work ${esc(q.convertedWork)}</div>`:''}</td>
         <td style="white-space:nowrap;">
@@ -11769,7 +11775,7 @@ function printQuote(key){
     <tr><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Discount</td><td class="n">− ${inr(disc)}</td></tr>`:''}
     <tr class="tot"><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Total</td><td class="n">${inr(Number(q.total)||Math.max(0,sub-disc))}</td></tr>
   </tfoot></table>
-  ${q.notes?`<div style="margin-top:12px"><strong>Notes:</strong> ${h(q.notes).replace(/\n/g,'<br>')}</div>`:''}
+  ${q.notes?`<div style="margin-top:14px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc"><strong>Remarks:</strong><br>${h(q.notes).replace(/\n/g,'<br>')}</div>`:''}
   <div class="muted" style="margin-top:22px">This is a quotation, not a bill. Government fees and fines are as per current rates and may change.</div>
   <button class="btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
   </body></html>`;
@@ -11781,7 +11787,7 @@ function waQuote(key){
   const q = allQuotes.find(x=>x._key===key); if(!q) return;
   const ph = normPhone(q.clientPhone); if(!ph){ toast('No mobile on this quotation','warn'); return; }
   const its = quoteItems(q);
-  const msg = `📄 *${QUOTE_FIRM.name} — Quotation ${q.quoteNo}*\nDate: ${fmtDate(q.date||'')}\n\nDear ${q.clientName},\n\n${its.map((r,i)=>`${i+1}. ${r.vehicle||''} — ${wtLabelPlain(r.workType)||''}${r.desc?' ('+r.desc+')':''}${r.from||r.to?` [${r.from?isoToDmy(r.from):''}${r.from||r.to?' – ':''}${r.to?isoToDmy(r.to):''}]`:''}: ${inr(quoteRowTotal(r))}`).join('\n')}${Number(q.discount)?`\nDiscount: − ${inr(Number(q.discount))}`:''}\n\n*Total: ${inr(Number(q.total)||0)}*\n\n📞 ${QUOTE_FIRM.phone}`;
+  const msg = `📄 *${QUOTE_FIRM.name} — Quotation ${q.quoteNo}*\nDate: ${fmtDate(q.date||'')}\n\nDear ${q.clientName},\n\n${its.map((r,i)=>`${i+1}. ${r.vehicle||''} — ${wtLabelPlain(r.workType)||''}${r.desc?' ('+r.desc+')':''}${r.from||r.to?` [${r.from?isoToDmy(r.from):''}${r.from||r.to?' – ':''}${r.to?isoToDmy(r.to):''}]`:''}: ${inr(quoteRowTotal(r))}`).join('\n')}${Number(q.discount)?`\nDiscount: − ${inr(Number(q.discount))}`:''}\n\n*Total: ${inr(Number(q.total)||0)}*${q.notes?'\n\n📝 '+q.notes:''}\n\n📞 ${QUOTE_FIRM.phone}`;
   window.open('https://wa.me/91'+ph+'?text='+encodeURIComponent(msg), '_blank');
   if((q.status||'Draft')==='Draft') setQuoteStatus(q._key, 'Sent');
 }
