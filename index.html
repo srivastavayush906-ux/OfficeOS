@@ -1736,7 +1736,8 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
           </div>
           <div class="field" style="margin-bottom:0;">
             <label>Phone Number <span style="color:var(--r);">*</span></label>
-            <input type="tel" id="w_phone" placeholder="10-digit mobile" maxlength="10" tabindex="2" style="font-size:.9rem;"/>
+            <input type="tel" id="w_phone" placeholder="10-digit mobile" maxlength="10" tabindex="2" style="font-size:.9rem;" oninput="refreshNewWorkVehicleList()"/>
+            <datalist id="nwVehList"></datalist>
           </div>
         </div>
         <div class="field" style="margin-top:13px;margin-bottom:0;">
@@ -1816,7 +1817,7 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
                 <div class="wtopt" data-val="Insurance" onclick="wtSelectOption(this)">🛡️ Insurance</div>
                 <div class="wtopt" data-val="RoadTax" onclick="wtSelectOption(this)">🛣️ Road Tax</div>
                 <div class="wtopt" data-val="PUC" onclick="wtSelectOption(this)">🌿 PUC</div>
-                <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div>
+                <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div><div class="wtopt" data-val="Calibration" onclick="wtSelectOption(this)">📏 Calibration</div><div class="wtopt" data-val="Explosive" onclick="wtSelectOption(this)">🧨 Explosive</div>
                 <div class="wtopt" data-val="DrivingLicense" onclick="wtSelectOption(this)">🪪 Driving License</div>
                 <div class="wtopt" data-val="Others" onclick="wtSelectOption(this)">📦 Others</div>
           <div class="wtopt" data-val="DCRB" onclick="wtSelectOption(this)">📃 DCRB</div>
@@ -2110,7 +2111,9 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
           <input type="text" id="chSearch" placeholder="🔍 Search by phone, vehicle, chassis (last 5), engine (last 5), name or Client ID…" style="flex:1;"/>
           <button class="btn btn-primary btn-sm" onclick="searchClientHistory()">Search</button>
         </div>
+        <div id="vehBar"></div>
         <div id="chResult"></div>
+        <datalist id="qtVehList"></datalist>
       </div>
     </div>
 
@@ -3599,6 +3602,53 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
   </div>
 </div>
 
+<div class="mo" id="vehModal">
+  <div class="md" style="max-width:640px;">
+    <button class="md-close" onclick="closeModal('vehModal')">x</button>
+    <div class="md-title" id="vehModalTitle">🚗 Vehicle</div>
+    <div id="vehModalBody"></div>
+    <div class="md-foot">
+      <button class="btn btn-sm" id="vehModalDelete" style="background:var(--r);color:#fff;margin-right:auto;" onclick="deleteVehicleModal()">🗑️ Delete</button>
+      <button class="btn btn-gray" onclick="closeModal('vehModal')">Close</button>
+      <button class="btn btn-primary" id="vehModalSave" onclick="saveVehicleModal()">💾 Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="mo" id="vehReviewModal">
+  <div class="md" style="max-width:640px;">
+    <button class="md-close" onclick="closeModal('vehReviewModal')">x</button>
+    <div class="md-title">⚠️ Vehicles used by more than one client</div>
+    <div style="font-size:.8rem;color:var(--text2);margin-bottom:10px;">These vehicles had works under different mobiles (not an RC Transfer, not owner + agent). Choose who each one belongs to now.</div>
+    <div id="vehReviewBody"></div>
+  </div>
+</div>
+
+<div class="mo" id="quoteModal">
+  <div class="md" style="max-width:820px;">
+    <button class="md-close" onclick="closeModal('quoteModal')">x</button>
+    <div class="md-title" id="qtTitle">📄 New Quotation</div>
+    <div class="g2">
+      <div class="field"><label>Client name *</label><input type="text" id="qt_name" placeholder="Client name"/></div>
+      <div class="field"><label>Mobile</label><input type="tel" id="qt_phone" maxlength="10" placeholder="10-digit mobile" oninput="this.value=this.value.replace(/\D/g,'');qtRefreshVehicles()"/></div>
+    </div>
+    <input type="hidden" id="qt_cid"/>
+    <div id="qt_expiring" style="font-size:.78rem;margin-bottom:10px;"></div>
+    <div id="qt_rows"></div>
+    <button type="button" class="btn btn-sm btn-outline" onclick="qtAddRow()">➕ Add work</button>
+    <div class="g2" style="margin-top:12px;">
+      <div class="field"><label>Discount (₹)</label><input type="number" id="qt_discount" min="0" placeholder="optional" oninput="qtTotals()"/></div>
+      <div class="field"><label>Notes</label><input type="text" id="qt_notes" placeholder="optional"/></div>
+    </div>
+    <div id="qt_totals" style="text-align:right;font-size:.88rem;margin:4px 0 10px;"></div>
+    <div class="md-foot">
+      <button class="btn btn-gray" onclick="closeModal('quoteModal')">Cancel</button>
+      <button class="btn btn-outline qt-save" onclick="saveQuote(false)">💾 Save</button>
+      <button class="btn btn-primary qt-save" onclick="saveQuote(true)">💾 Save & Print</button>
+    </div>
+  </div>
+</div>
+
 <div class="mo" id="writeOffModal">
   <div class="md" style="max-width:820px;">
     <button class="md-close" onclick="closeModal('writeOffModal')">x</button>
@@ -3669,6 +3719,7 @@ const _sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // GLOBALS
 // ============================================================
 let currentUser = null;
+let allVehicles = [], allQuotes = [], _vehTableOk = true, _quoteTableOk = true; // vehicle list & quotations
 let allImported = [], expiryShowOld = false, expirySearchQ = ''; // Excel-register records (kept out of allWorks) · Expiry page view state
 let allWorks = [], allStaff = [], allLedger = [], allSalary = [], allFollowups = [], allCash = [], allAttendance = [];
 let currentLedgerBank = 'HDFC';
@@ -4227,7 +4278,7 @@ function doLogout() {
     _sb.from('device_sessions').delete().eq('user_id', currentUser.uid||currentUser.id).then(()=>{}).catch(()=>{});
   }
   try { localStorage.removeItem('nl_session'); localStorage.removeItem('nl_session_expires'); } catch(e) {}
-  document.body.classList.remove('is-creator'); allImported=[];
+  document.body.classList.remove('is-creator'); allImported=[]; allVehicles=[]; allQuotes=[];
   currentUser=null; allWorks=[];allStaff=[];allLedger=[];allSalary=[];allFollowups=[];allCash=[];allAttendance=[];
   document.getElementById('mainApp').classList.remove('show');
   document.getElementById('loginPage').classList.add('show');
@@ -4254,6 +4305,12 @@ async function fetchAllSequential(table, orderCol='timestamp', cols='*', startFr
   return all;
 }
 
+// Tables added later (vehicles, quotations): report "not set up" instead of looking empty
+async function syncOptionalTable(table, orderCol){
+  const {error} = await _sb.from(table).select('id', {count:'exact', head:true});
+  if(error) throw error;
+  return syncTable(table, orderCol);
+}
 async function fetchCount(table) {
   const {count, error} = await _sb.from(table).select('id', {count:'exact', head:true});
   if(error || typeof count !== 'number') throw (error || new Error('count unavailable'));
@@ -4380,14 +4437,19 @@ async function _loadAllDataNow() {
   if(topbar) topbar.style.opacity = '0.6';
   try {
   // Everything is downloaded in parallel (was 3 rounds one after another)
-  const [wData, sData, lData, fuData, atData, mdRes] = await Promise.all([
+  const [wData, sData, lData, fuData, atData, mdRes, vehRows, quoteRows] = await Promise.all([
     syncTable('works'),
     _sb.from('staff').select('*'),
     syncTable('ledger'),
     syncTable('followups'),
     syncTable('attendance'),
-    _sb.from('manual_dues').select('*').order('timestamp', {ascending:false}).then(r => r, () => ({data: []}))
+    _sb.from('manual_dues').select('*').order('timestamp', {ascending:false}).then(r => r, () => ({data: []})),
+    // vehicle list & quotations — tables come from the vehicles SQL; if it isn't run yet the app just works without them
+    syncOptionalTable('vehicles', 'updated_at').then(r => { _vehTableOk = true; return r; }, e => { console.warn('[vehicles]', e && e.message); _vehTableOk = false; return []; }),
+    syncOptionalTable('quotations', 'created_at').then(r => { _quoteTableOk = true; return r; }, e => { console.warn('[quotations]', e && e.message); _quoteTableOk = false; return []; })
   ]);
+  allVehicles = (vehRows||[]).map(camelRow);
+  allQuotes = (quoteRows||[]).map(camelRow);
   { const _wAll = wData.map(camelRow).filter(w => w.status !== 'rejected');
     allImported = _wAll.filter(isImportedWork);
     allWorks = allImported.length ? _wAll.filter(w => !isImportedWork(w)) : _wAll; }
@@ -4542,7 +4604,7 @@ function showPage(page) {
   document.getElementById('pageTitle').textContent=pageTitles[page]||page;
   if(page==='newWork') initNewWorkDate();
   if(page !== 'newWork') resetNewWorkForm();
-  const renders={vendors:renderVendors,allWork:renderWorkTable,overdue:renderOverdue,udhari:renderUdhari,expiry:renderExpiry,bankLedger:renderLedger,staff:renderSalary,performance:renderPerformance,accessLog:renderAccessLog,manageStaff:renderManageStaff,dashboard:renderDashboard,dailySummary:renderSummary,datewise:renderDateWise,followup:renderFollowups,cashTracker:renderCashTracker,pnl:renderPnL,attendance:renderAttendance,reconcile:renderReconcilePage,dues:renderDues,combinedBalance:renderCombinedBalance,officeSpend:renderOfficeSpend,officeExpenditure:renderOfficeExpenditure,verification:renderVerification,rejectedWorks:renderRejectedWorks,addInquiry:renderAddInquiry,allInquiry:renderAllInquiry,payments:renderPayments,employeeLedger:renderEmployeeLedger,complaints:renderComplaints};
+  const renders={vendors:renderVendors,allWork:renderWorkTable,overdue:renderOverdue,udhari:renderUdhari,expiry:renderExpiry,bankLedger:renderLedger,staff:renderSalary,performance:renderPerformance,accessLog:renderAccessLog,manageStaff:renderManageStaff,dashboard:renderDashboard,dailySummary:renderSummary,datewise:renderDateWise,followup:renderFollowups,cashTracker:renderCashTracker,pnl:renderPnL,attendance:renderAttendance,reconcile:renderReconcilePage,dues:renderDues,combinedBalance:renderCombinedBalance,officeSpend:renderOfficeSpend,officeExpenditure:renderOfficeExpenditure,verification:renderVerification,rejectedWorks:renderRejectedWorks,addInquiry:renderAddInquiry,allInquiry:renderAllInquiry,payments:renderPayments,employeeLedger:renderEmployeeLedger,complaints:renderComplaints,clientHistory:renderVehicleBar};
   if(renders[page]) renders[page]();
   closeSidebar();
 }
@@ -4568,6 +4630,7 @@ function resetPageFilters(page) {
     if(page==='clientHistory'){
       const cs=document.getElementById('chSearch'); if(cs) cs.value='';
       const cr=document.getElementById('chResult'); if(cr) cr.innerHTML='';
+      _chData=null; _chOnly=null; _chTab='statement';
     }
     if(page==='datewise'){
       // reset to today tab
@@ -5082,7 +5145,7 @@ function forceLogout(message) {
     localStorage.removeItem('nl_session');
     localStorage.removeItem('nl_session_expires');
   } catch(e) {}
-  currentUser = null; document.body.classList.remove('is-creator'); allImported=[];
+  currentUser = null; document.body.classList.remove('is-creator'); allImported=[]; allVehicles=[]; allQuotes=[];
   allWorks=[]; allStaff=[]; allLedger=[]; allSalary=[]; allFollowups=[]; allCash=[]; allAttendance=[];
   document.getElementById('mainApp').classList.remove('show');
   document.getElementById('loginPage').classList.add('show');
@@ -5840,6 +5903,10 @@ function vwTypeChange(el, forcedVal) {
       html = '';
       break;
 
+    case 'VLTD':
+      html = _xLabel('VLTD Type') + _xSel('x-vltd-type',[['Paper','Paper generation'],['Machine','Machine']],'Select');
+      break;
+
     case 'Others':
       ensureOthersDatalist();
       html = _xInp('x-others-spec','Specify work type in detail… (type to search past ones)','text','list="othersSpecList" autocomplete="off"');
@@ -5896,6 +5963,7 @@ function getRowExtras(row) {
   ex.dlSubtype     = g('x-dl-subtype');
   ex.dlLicNo       = g('x-dl-licno');
   ex.othersSpec    = g('x-others-spec');
+  ex.vltdType      = g('x-vltd-type');
   // Expiry dates
   ex.expiryDate    = g('x-expiry');
   ex.expiryState   = g('x-expiry-state');
@@ -5954,7 +6022,7 @@ function addVWRow() {
         <div class="wtopt" data-val="Insurance" onclick="wtSelectOption(this)">🛡️ Insurance</div>
         <div class="wtopt" data-val="RoadTax" onclick="wtSelectOption(this)">🛣️ Road Tax</div>
         <div class="wtopt" data-val="PUC" onclick="wtSelectOption(this)">🌿 PUC</div>
-        <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div>
+        <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div><div class="wtopt" data-val="Calibration" onclick="wtSelectOption(this)">📏 Calibration</div><div class="wtopt" data-val="Explosive" onclick="wtSelectOption(this)">🧨 Explosive</div>
         <div class="wtopt" data-val="DrivingLicense" onclick="wtSelectOption(this)">🪪 Driving License</div>
         <div class="wtopt" data-val="Others" onclick="wtSelectOption(this)">📦 Others</div>
           <div class="wtopt" data-val="DCRB" onclick="wtSelectOption(this)">📃 DCRB</div>
@@ -6023,6 +6091,10 @@ function autoFillVehicleNums(vehicleInput) {
   const past = allWorks
     .filter(w => (w.vehicle||'').toUpperCase()===vNum && (w.chassisLast5||w.engineLast5))
     .sort((a,b)=>(b.timestamp||0)-(a.timestamp||0));
+  if(!past.length && _vehTableOk){
+    const vr = vehByNo(vNum);
+    if(vr && (vr.chassisLast5 || vr.engineLast5)) past.push({chassisLast5: vr.chassisLast5, engineLast5: vr.engineLast5});
+  }
   if(past.length > 0) {
     const found = past[0];
     if(found.chassisLast5) { chassisInp.value = found.chassisLast5; chassisInp.style.borderColor='#6ee7b7'; chassisInp.title='Auto-filled from past work'; }
@@ -6077,7 +6149,7 @@ function resetVWRows() {
           <div class="wtopt" data-val="Insurance" onclick="wtSelectOption(this)">🛡️ Insurance</div>
           <div class="wtopt" data-val="RoadTax" onclick="wtSelectOption(this)">🛣️ Road Tax</div>
           <div class="wtopt" data-val="PUC" onclick="wtSelectOption(this)">🌿 PUC</div>
-          <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div>
+          <div class="wtopt" data-val="HSRP" onclick="wtSelectOption(this)">🔖 HSRP</div><div class="wtopt" data-val="VLTD" onclick="wtSelectOption(this)">📡 VLTD</div><div class="wtopt" data-val="Calibration" onclick="wtSelectOption(this)">📏 Calibration</div><div class="wtopt" data-val="Explosive" onclick="wtSelectOption(this)">🧨 Explosive</div>
           <div class="wtopt" data-val="DrivingLicense" onclick="wtSelectOption(this)">🪪 Driving License</div>
           <div class="wtopt" data-val="Others" onclick="wtSelectOption(this)">📦 Others</div>
           <div class="wtopt" data-val="DCRB" onclick="wtSelectOption(this)">📃 DCRB</div>
@@ -6133,6 +6205,9 @@ async function _doSubmitWork() {
   if(!phone||!/^\d{10}$/.test(phone)){toast('Enter valid 10-digit phone','error');return;}
   const _own = transferOwnerConflict(vwRows, ownerName, phone);
   if(_own){ toast(`🔁 ${_own.vehicle} now belongs to ${_own.t.name||_own.t.mob} (transferred in Work #${_own.t.workNum}). Owner name & mobile must be the new owner's — put anyone else in "Client Name".`,'error'); return; }
+  // Vehicle list: a vehicle that belongs to another client blocks the save (owner/manager can move it, with a reason)
+  const _vehConf = vehicleConflicts(vwRows, ownerName, clientName, phone);
+  if(_vehConf.length && !confirmVehicleMove(_vehConf)) return;
   if(!payRows.length){toast('Select at least one payment mode','error');return;}
   if(payRows.some(r=>r.mode==='UPI'&&!r.bank)){toast('Select bank for UPI payment','error');return;}
 
@@ -6290,6 +6365,8 @@ async function _doSubmitWork() {
       });
     }
     toast(`✅ Work #${workNum} saved! Sent to Verification. Client ID: ${clientId}`,'success');
+    try { await vehiclesAfterWorkSave({vwRows, ownerName, clientName, phone, clientId, workNum, moves: _vehConf}); } catch(e){ console.warn('vehicle list', e); }
+    try { await quoteAfterWorkSave(workNum); } catch(e){ console.warn('quotation', e); }
     // Auto-create expiry follow-up reminder if expiry date was set
     const savedExpiry = workData.expiryDate || workData.expiryNational || '';
     if(savedExpiry) autoCreateExpiryFollowup(newWorkId, workNum, ownerName, phone, primaryRow.workType, savedExpiry);
@@ -6503,6 +6580,16 @@ function applyVehicleOwnership(vehicleInput){
   if(v.length < 4) return;
   const t = vehicleTransfers()[v];
   if(!t){
+    const vr = _vehTableOk ? vehByNo(v) : null;
+    const n0 = document.getElementById('w_name'), p0 = document.getElementById('w_phone');
+    if(vr && n0 && p0 && !n0.value.trim() && !p0.value.trim() && (vr.clientPhone||vr.ownerPhone)){
+      const ownerIsClient = !vr.clientName || _nm(vr.clientName)===_nm(vr.ownerName);
+      n0.value = vr.ownerName || vr.clientName || ''; p0.value = normPhone(vr.clientPhone||vr.ownerPhone);
+      const c0 = document.getElementById('w_clientName'); if(c0 && !ownerIsClient && !c0.value.trim()) c0.value = vr.clientName;
+      [n0, p0].forEach(e=>{ e.style.borderColor='#6ee7b7'; e.title='Filled from the vehicle list'; });
+      toast('🚗 Owner filled from the vehicle list — please check it','success');
+      return;
+    }
     const iw = importedByVehicle()[v];
     const nEl = document.getElementById('w_name'), pEl = document.getElementById('w_phone');
     if(iw && nEl && pEl && !nEl.value.trim() && !pEl.value.trim()){
@@ -6646,7 +6733,8 @@ function renderWorkTable(){
       return `<div style="display:flex;align-items:center;gap:5px;"><span style="font-family:monospace;">${esc(dedupVeh(w.vehicles||w.vehicle))}</span><span class="badge ${wtClasses[w.workType]||'bgr'}" style="font-size:.66rem;">${wtLabel(w.workType)}</span>${w.workValue>0?`<span style="font-size:.7rem;color:var(--p);font-weight:800;">${inr(w.workValue)}</span>`:''}</div>`;
     })()}</td>
     <td>${wtBadge(w)}</td>
-    <td>${payBadge(w)}${w.remainingBalance>0?`<br/><span style='font-size:.7rem;color:var(--r);font-weight:800;'>⚠️ Due: ${inr(w.remainingBalance)}</span>`:''}${(()=>{const excess=(w.amount||0)-(w.workValue||0);return excess>0?`<br/><span style='font-size:.7rem;color:#16a34a;font-weight:800;background:#dcfce7;padding:1px 6px;border-radius:10px;'>+${inr(excess)} Excess</span>`:'';})()} </td>
+    <td>${payBadge(w)}${w.remainingBalance>0?`<br/><span style='font-size:.7rem;color:var(--r);font-weight:800;'>⚠️ Due: ${inr(w.remainingBalance)}</span>`:''}${(()=>{ const g = workValueGap(w); if(!g.wo && !g.other) return '';
+      return `<br/><span style='font-size:.68rem;color:#b45309;font-weight:700;'>Value ${inr(g.wv)}${g.wo?' · ✂️ '+inr(g.wo)+' written off':''}${g.other>0?' · discount '+inr(g.other):g.other<0?' · extra '+inr(-g.other):''}</span>`; })()}${(()=>{const excess=(w.amount||0)-(w.workValue||0);return excess>0?`<br/><span style='font-size:.7rem;color:#16a34a;font-weight:800;background:#dcfce7;padding:1px 6px;border-radius:10px;'>+${inr(excess)} Excess</span>`:'';})()} </td>
     <td><span class="badge ${w.status==='done'?'bg':w.status==='partial'?'':'bb'}" style="${w.status==='partial'?'background:#fef3c7;color:#b45309;':''}">${w.status==='done'?'✅ Done':w.status==='partial'?'⏳ Partial':'🔄 Open'}</span></td>
     <td style="font-size:.78rem;">${esc(w.takenBy)}${w.verifiedBy?`<br/><span style='font-size:.7rem;color:#16a34a;font-weight:700;'>✅ ${esc(w.verifiedBy)}</span>`:''}${w.assignedTo?`<br/><span style='font-size:.7rem;color:var(--p);font-weight:700;'>👤 ${esc(w.assignedTo)}</span>`:''}</td>
     <td style="font-size:.77rem;">
@@ -6689,7 +6777,7 @@ const _allWorkTypes = [
   {val:'Hypothecation',label:'🔗 Hypothecation'},{val:'Fitness',label:'✅ Fitness'},{val:'Alteration',label:'🔧 Alteration'},
   {val:'Conversion',label:'🔀 Conversion'},{val:'RCNOC',label:'📤 RC NOC'},{val:'Permit',label:'🗺️ Permit'},
   {val:'TradeCertificate',label:'🏷️ Trade Certificate'},{val:'Challan',label:'⚖️ Challan'},{val:'Insurance',label:'🛡️ Insurance'},
-  {val:'RoadTax',label:'🛣️ Road Tax'},{val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},
+  {val:'RoadTax',label:'🛣️ Road Tax'},{val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},{val:'Calibration',label:'📏 Calibration'},{val:'Explosive',label:'🧨 Explosive'},
   {val:'DrivingLicense',label:'🪪 Driving License'},{val:'Others',label:'📦 Others'},
   {val:'DCRB',label:'📃 DCRB'},{val:'VIPNumber',label:'⭐ VIP Number'}
 ];
@@ -7821,7 +7909,7 @@ const _mexpWtList = [
   {val:'RCNOC',label:'📤 RC NOC'},{val:'Permit',label:'🗺️ Permit'},
   {val:'TradeCertificate',label:'🏷️ Trade Certificate'},{val:'Challan',label:'⚖️ Challan'},
   {val:'Insurance',label:'🛡️ Insurance'},{val:'RoadTax',label:'🛣️ Road Tax'},
-  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},
+  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},{val:'Calibration',label:'📏 Calibration'},{val:'Explosive',label:'🧨 Explosive'},
   {val:'DrivingLicense',label:'🪪 Driving License'},{val:'Others',label:'📦 Others'},
   {val:'DCRB',label:'📃 DCRB'},{val:'VIPNumber',label:'⭐ VIP Number'}
 ];
@@ -8016,7 +8104,12 @@ async function confirmExpiryDone(key, who, itemKey) {
   }
   const status = who === 'byother' ? 'lost' : 'done_by_us';
   try {
-    if(itemKey === 'main') {
+    if(w._vehRec) {
+      // a date typed on a vehicle record → "Mark Done" is kept on the vehicle
+      const rec = allVehicles.find(x=>x._key===w._vehRec); if(!rec) throw new Error('vehicle not found');
+      const er = {...(vehData(rec).expResolved||{}), [itemKey]: {status, by: currentUser.name, at: now.getTime(), reason}};
+      await vehSave(rec, {}, {expResolved: er}, (status==='lost'?'Lost client':'Renewed by us')+' — '+itemKey);
+    } else if(itemKey === 'main') {
       // single booking-time expiry → saved on the work, as before
       const upd = { expiry_resolved: status, expiry_resolved_by: currentUser.name, expiry_resolved_at: now.getTime() };
       if(status==='lost') { upd.expiry_lost_reason = reason; upd.close_notes = (w.closeNotes||'') + ' | LOST CLIENT: ' + reason; }
@@ -8263,7 +8356,7 @@ function computeClientLedger(works, manualEntries){
     }
     if(!belongs) return;
     credCands.push({ ts:chParseDate(l.date), tb:Number(l.timestamp)||0, date:l.date, bank:l.bank||'', amount:applied, linkedKey, ledgerKey:l._key,
-      grp: (meta.payment_group && meta.payment_via==='dues') ? 'G:'+meta.payment_group : '' });
+      grp: meta.payment_group ? 'G:'+meta.payment_group : '' });
   });
 
   // Reconcile received to the AUTHORITATIVE applied total = Σ(work.total_paid).
@@ -8342,9 +8435,21 @@ function searchClientHistory(){
     (w.engineLast5||'').toLowerCase().includes(q)||
     (()=>{try{return JSON.parse(w.vehicleWorkItems||'[]').some(r=>(r.chassisLast5||'').toLowerCase().includes(q)||(r.engineLast5||'').toLowerCase().includes(q));}catch(e){return false;}})()
   );
-  if(!matched.length){el.innerHTML='<div class="nd">No works found for this search</div>';_chData=null;return;}
+  _chOnly = null;
+  if(!matched.length){
+    // no works — maybe a client known only from the vehicle list (e.g. the Excel register)
+    const qv = normVeh(q), qd = q.replace(/\D/g,'');
+    const v = _vehTableOk && allVehicles.find(x=>(qv.length>=4 && normVeh(x.vehicleNo).includes(qv)) || (qd.length>=6 && (normPhone(x.clientPhone).includes(qd) || normPhone(x.ownerPhone).includes(qd))) || (q.length>=3 && (_nm(x.clientName).includes(q) || _nm(x.ownerName).includes(q))));
+    _chData=null;
+    if(!v){ el.innerHTML='<div class="nd">No works found for this search</div>'; renderVehicleBar(); return; }
+    _chOnly = {phone: v.clientPhone||v.ownerPhone||'', cid: v.clientId||'', name: v.clientName||v.ownerName||''};
+    _chTab = 'vehicles';
+    chRenderLedger();
+    return;
+  }
   _chData=computeClientLedger(matched);
   _chVehFilter='__all';
+  _chTab='statement';
   chRenderLedger();
 }
 
@@ -8465,10 +8570,25 @@ function chLedgerHTML(data, vehFilter, ctx){
   </table></div>`;
 }
 
+let _chTab = 'statement', _chOnly = null;
 function chRenderLedger(){
   const el=document.getElementById('chResult');
   if(!el) return;
-  el.innerHTML = _chData ? chLedgerHTML(_chData,_chVehFilter,'ch') : '';
+  renderVehicleBar();
+  const who = _chData ? {phone: _chData.meta.clientPhone||'', cid: _chData.meta.cid||'', name: _chData.meta.clientName||''} : _chOnly;
+  if(!who){ el.innerHTML = ''; return; }
+  const nV = _vehTableOk ? clientVehicles(who.phone, who.cid).filter(x=>x.tag!=='sold').length : 0;
+  const nQ = _quoteTableOk ? clientQuotes(who.phone, who.cid).length : 0;
+  const tab = (k, label) => `<button class="tb ${_chTab===k?'active':''}" onclick="_chTab='${k}';chRenderLedger()">${label}</button>`;
+  const tabs = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${tab('statement','📒 Statement')}${tab('vehicles','🚗 Vehicles ('+nV+')')}${tab('quotes','📄 Quotations ('+nQ+')')}</div>`;
+  const head = `<div style="background:var(--pl);border-radius:var(--rad);padding:12px 16px;margin-bottom:12px;">
+    <div style="font-size:1.05rem;font-weight:800;color:var(--p);">${esc(who.name||'—')}</div>
+    <div style="font-size:.8rem;color:var(--text2);">${who.phone?'📱 '+esc(who.phone):''}${who.cid&&who.cid!=='—'?' · '+esc(who.cid):''}</div></div>`;
+  let body;
+  if(_chTab==='vehicles') body = head + chVehiclesHTML(who.phone, who.cid, who.name);
+  else if(_chTab==='quotes') body = head + chQuotesHTML(who.phone, who.cid, who.name);
+  else body = _chData ? chLedgerHTML(_chData,_chVehFilter,'ch') : head + '<div class="nd" style="padding:14px;">No works for this client yet.</div>';
+  el.innerHTML = tabs + body;
 }
 
 function renderDuesLedger(){
@@ -8538,7 +8658,9 @@ function printClientStatement(ctx){
 // ============================================================
 function viewWork(key){
   const w=allWorks.find(x=>x._key===key);
-  if(!w){ const iw = (allImported||[]).find(x=>x._key===key); if(iw) viewImportedRecord(iw); return; }
+  if(!w){ const iw = (allImported||[]).find(x=>x._key===key); if(iw) viewImportedRecord(iw);
+    else if(String(key).startsWith('veh:')) openVehicleModal(String(key).slice(4));
+    return; }
 
   // Parse all data sources
   let payModes=[];
@@ -8592,7 +8714,7 @@ function viewWork(key){
     add('Policy', r.insPolicy); add('Ins. Company', r.insCompany);
     add('Ins. Type', r.insType); add('Validity', r.insValidity); add('Ins. Transfer To', r.insTransferTo);
     add('Tax Type', r.roadTaxType); add('Tax Pos.', r.roadTaxPosition); add('Tax Dist.', r.roadTaxDistrict);
-    add('Permit Type', r.permitType); add('Permit Sub', r.permitNationalSub); add('Permit Category', r.permitNewCat); add('Hyp. Type', r.hypType);
+    add('Permit Type', r.permitType); add('Permit Sub', r.permitNationalSub); add('Permit Category', r.permitNewCat); add('VLTD Type', r.vltdType==='Paper'?'Paper generation':r.vltdType); add('Hyp. Type', r.hypType);
     add('Fitness', r.fitnessType); add('Conversion', r.conversionType); add('Trade', r.tradeType); add('Old Trade No.', r.tradeOldNumber); add('Old Expiry', r.tradeOldExpiry);
     add('DL Type', r.dlSubtype); add('DL Category', r.dlCategory); add('License No.', r.dlLicNo);
     if(r.altChassis||r.altEngine||r.altBody) { const p=[r.altChassis&&'Chassis',r.altEngine&&'Engine',r.altBody&&'Body'].filter(Boolean); add('Alteration', p.join(', ')); }
@@ -8699,6 +8821,8 @@ function viewWork(key){
         <div style="background:var(--bg2);border-radius:10px;padding:12px;text-align:center;border:1px solid var(--grayb);">
           <div style="font-size:.66rem;color:var(--text3);font-weight:600;margin-bottom:4px;">WORK VALUE</div>
           <div style="font-family:var(--font-num);font-size:1.15rem;font-weight:700;">${w.workValue?inr(w.workValue):'—'}</div>
+          ${(()=>{ const g = workValueGap(w); if(!g.wo && !g.other) return '';
+            return `<div style="font-size:.68rem;color:#b45309;font-weight:700;margin-top:4px;line-height:1.5;">${g.items?'Items: '+inr(g.items)+'<br>':''}${g.wo?'✂️ '+inr(g.wo)+' written off':''}${g.other?(g.wo?'<br>':'')+(g.other>0?'Discount ':'Extra ')+inr(Math.abs(g.other))+' (total changed by hand)':''}</div>`; })()}
         </div>
         <div style="background:var(--gl);border-radius:10px;padding:12px;text-align:center;border:1px solid #86efac;">
           <div style="font-size:.66rem;color:var(--gd);font-weight:600;margin-bottom:4px;">PAID</div>
@@ -8711,6 +8835,11 @@ function viewWork(key){
       </div>
       <div style="font-size:.66rem;font-weight:700;color:var(--text3);text-transform:uppercase;margin-bottom:8px;">Payment Modes</div>
       ${paySection}
+      ${(()=>{ const g = workValueGap(w); if(!g.wos.length) return '';
+        return `<div style="margin-top:10px;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;font-size:.78rem;">
+          <div style="font-weight:800;color:#b45309;margin-bottom:4px;">✂️ Write-off / discount</div>
+          ${g.wos.map(x=>`<div>${esc(fmtDate(x.date||''))} · <strong>${inr(Number(x.amount)||0)}</strong>${x.by?' · by '+esc(x.by):''}${x.note?' · '+esc(x.note):''}</div>`).join('')}
+        </div>`; })()}
     </div>
 
     ${paymentEntries.length?`<div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:12px;padding:14px;margin-bottom:14px;">
@@ -8829,7 +8958,7 @@ async function persistWorkExpiry(w, saved, read) {
   const isDone = w.status==='done';
   const merged = {...saved};
   Object.keys(read).forEach(k => { if(isDone && saved[k]) return; merged[k] = read[k]; });
-  const expiry = merged.insExpiry||merged.fitnessExpiry||merged.permitExpiry||merged.dlExpiry||merged.pucExpiry||merged.roadTaxExpiry||merged.vltdExpiry||'';
+  const expiry = merged.insExpiry||merged.fitnessExpiry||merged.permitExpiry||merged.dlExpiry||merged.pucExpiry||merged.roadTaxExpiry||merged.vltdExpiry||merged.calibrationExpiry||merged.explosiveExpiry||'';
   const nat = merged.permitExpiryNational||'';
   const newExpiry = (isDone && w.expiryDate) ? w.expiryDate : (expiry || w.expiryDate || '');
   const newNat    = (isDone && w.expiryNational) ? w.expiryNational : (nat || w.expiryNational || '');
@@ -9850,7 +9979,8 @@ async function saveMdUpdate(){
 const EXPIRY_ITEMS = [
   ['insExpiry','Insurance'], ['fitnessExpiry','Fitness'], ['permitExpiry','Permit'],
   ['permitExpiryNational','PermitNational'], ['permitExpiryAuth','PermitAuth'],
-  ['dlExpiry','DrivingLicense'], ['pucExpiry','PUC'], ['roadTaxExpiry','RoadTax'], ['vltdExpiry','VLTD']
+  ['dlExpiry','DrivingLicense'], ['pucExpiry','PUC'], ['roadTaxExpiry','RoadTax'], ['vltdExpiry','VLTD'],
+  ['calibrationExpiry','Calibration'], ['explosiveExpiry','Explosive']
 ];
 function expiryItemLabel(type){
   if(type==='PermitNational') return '🗺️ All-India Permit';
@@ -9887,6 +10017,8 @@ function allExpiryItems(){
   const out=[]; (allWorks||[]).forEach(w=>{ workExpiryItems(w).forEach(i=>out.push(i)); });
   // imported register records — skipped where a real work already has the same or a newer date
   if(allImported && allImported.length) allImported.forEach(w=>{ workExpiryItems(w).forEach(i=>{ if(!importedItemSuperseded(i)) out.push(i); }); });
+  // dates typed on a vehicle record (only where they are the newest information)
+  if(allVehicles && allVehicles.length) vehiclePseudoWorks().forEach(w=>{ workExpiryItems(w).forEach(i=>out.push(i)); });
   return out;
 }
 function expDaysLeft(i){ const t=new Date(); t.setHours(0,0,0,0); return Math.round((expDateObj(i.date)-t)/86400000); }
@@ -9929,7 +10061,7 @@ function createExpiryFollowups(w, extras, onlyKeys){
 // ============================================================
 const IMPORT_TYPE = 'ImportedRecord';
 function isImportedWork(w){ return !!w && w.workType === IMPORT_TYPE; }
-function findAnyWork(key){ return allWorks.find(x=>x._key===key) || (allImported||[]).find(x=>x._key===key) || null; }
+function findAnyWork(key){ return allWorks.find(x=>x._key===key) || (allImported||[]).find(x=>x._key===key) || (String(key).startsWith('veh:') ? vehiclePseudoWorks().find(x=>x._key===key) : null) || null; }
 const _impExCache = new WeakMap();
 function importedExtras(w){
   let c = _impExCache.get(w);
@@ -9937,6 +10069,7 @@ function importedExtras(w){
   return c.ex;
 }
 function workRefLabel(w){
+  if(w && w._vehRec) return '🚗 Vehicle record';
   if(!isImportedWork(w)) return 'Work #'+esc(w.workNum);
   const tag = importedExtras(w).importTag;
   return '📋 Imported record'+(tag?` <span class="badge bb" style="font-size:.66rem;">${esc(tag)}</span>`:'');
@@ -9967,7 +10100,9 @@ function realExpiryIndex(){
 }
 function importedItemSuperseded(i){
   const d = realExpiryIndex().get(normVeh(i.w.vehicle)+'|'+i.type);
-  return !!d && d >= i.date;
+  if(d && d >= i.date) return true;
+  const m = vehManualDate(i.w.vehicle, i.type);   // a date typed on the vehicle record
+  return !!m && m >= i.date;
 }
 // Expired more than a year ago → hidden from the Expired tab & alerts unless "Show older" is on
 function expiredLongAgo(i){ return expDaysLeft(i) < -365; }
@@ -10419,6 +10554,16 @@ async function _applyWriteOff(a, wo, opts, group, dateStr, ts){
   const {error} = await _sb.from('works').update(upd).eq('id', a.work._key);
   if(error) throw new Error(`Work #${cur.workNum}: write-off not saved (${error.message})`);
 }
+// Why a work's value differs from its items (write-off / discount) — for Work Details and All Works
+function workValueGap(w){
+  const wos = workWriteOffs(w);
+  const wo = wos.reduce((s,x)=>s+(Number(x.amount)||0),0);
+  let items = 0;
+  try{ const it = JSON.parse(w.vehicleWorkItems||'[]'); if(Array.isArray(it)) items = it.reduce((s,r)=>s+(Number(r.rowWorkValue)||((Number(r.fee)||0)+(Number(r.penalty)||0))),0); }catch(e){}
+  const wv = Number(w.workValue)||0;
+  const other = items>0 && Math.abs(items - wo - wv) > 0.5 ? Math.round((items - wo - wv)*100)/100 : 0;  // total changed by hand
+  return {wos, wo, items, wv, other};
+}
 function workWriteOffs(w){
   const raw = w && w.completionExtras || '';
   if(!raw.includes('writeOffs')) return [];
@@ -10784,6 +10929,903 @@ async function saveDuesPayment(){
   } finally { _dpBusy = false; btn.disabled = false; btn.textContent = '✅ Save payment'; }
 }
 
+// ============================================================
+// VEHICLES — one record per vehicle number, linked to clients by MOBILE
+//   client_phone / client_name / client_id : the person who brings the work
+//   owner_name / owner_phone                : the RC owner (phone only when known)
+//   When client ≠ owner the vehicle shows in the client's list tagged "not owner".
+// Expiry dates are NOT copied around: each document's date is worked out from
+// (a) works of this vehicle, (b) the Excel register, (c) dates typed on the vehicle.
+// Newest date wins; a date typed on the vehicle wins until a LATER work brings a later date.
+// ============================================================
+const VEH_DOCS = [ // type, completion_extras key, label
+  ['Insurance','insExpiry','🛡️ Insurance'],
+  ['Fitness','fitnessExpiry','✅ Fitness'],
+  ['Permit','permitExpiry','🗺️ Permit (State)'],
+  ['PermitNational','permitExpiryNational','🗺️ Permit (National)'],
+  ['PermitAuth','permitExpiryAuth','🗺️ Permit Authorisation'],
+  ['RoadTax','roadTaxExpiry','🛣️ Road Tax'],
+  ['PUC','pucExpiry','🌿 PUC'],
+  ['VLTD','vltdExpiry','📡 VLTD'],
+  ['Calibration','calibrationExpiry','📏 Calibration'],
+  ['Explosive','explosiveExpiry','🧨 Explosive']
+];
+const VEH_DOC_TYPES = new Set(VEH_DOCS.map(d=>d[0]));
+const VEH_DOC_LABEL = Object.fromEntries(VEH_DOCS.map(d=>[d[0], d[2]]));
+const VEH_DOC_KEY = Object.fromEntries(VEH_DOCS.map(d=>[d[0], d[1]]));
+// which work type renews which document (quotation suggestions / New Work)
+const VEH_DOC_WORKTYPE = {Insurance:'Insurance', Fitness:'Fitness', Permit:'Permit', PermitNational:'Permit', PermitAuth:'Permit',
+  RoadTax:'RoadTax', PUC:'PUC', VLTD:'VLTD', Calibration:'Calibration', Explosive:'Explosive'};
+
+function canEditVehicles(){ return !!currentUser && ['owner','creator','manager'].includes(currentUser.role); }
+function canOwnVehicles(){ return !!currentUser && ['owner','creator'].includes(currentUser.role); }
+function vehTableReady(){ if(_vehTableOk) return true; toast('Vehicle list is not set up yet — run the OfficeOS vehicles SQL in Supabase once','error'); return false; }
+
+const _vehDataCache = new WeakMap();
+function vehData(v){
+  const raw = v && v.data || '';
+  const c = _vehDataCache.get(v);
+  if(c && c.src === raw) return c.d;
+  let d = {}; try{ d = JSON.parse(raw||'{}') || {}; }catch(e){}
+  _vehDataCache.set(v, {src: raw, d});
+  return d;
+}
+let _vehIdxCache = null;
+function vehIndex(){
+  if(_vehIdxCache && _vehIdxCache.src === allVehicles && _vehIdxCache.len === allVehicles.length) return _vehIdxCache.map;
+  const map = new Map();
+  allVehicles.forEach(v=>{ const k = normVeh(v.vehicleNo); if(k) map.set(k, v); });
+  _vehIdxCache = {src: allVehicles, len: allVehicles.length, map};
+  return map;
+}
+function vehByNo(no){ return vehIndex().get(normVeh(no)) || null; }
+function _nm(s){ return String(s||'').replace(/\s+/g,' ').trim().toLowerCase(); }
+
+// A client's vehicles (by mobile, or Client ID). tag: owner | client (not owner) | sold
+function clientVehicles(phone, cid){
+  const p = normPhone(phone);
+  const out = [];
+  allVehicles.forEach(v=>{
+    const cp = normPhone(v.clientPhone), op = normPhone(v.ownerPhone);
+    if((p && (op===p || cp===p)) || (cid && cid!=='—' && v.clientId===cid)){
+      out.push({v, tag: (p && op===p) || (!op && (!v.ownerName || _nm(v.ownerName)===_nm(v.clientName))) ? 'owner' : 'client'});
+      return;
+    }
+    if(p){ const prev = vehData(v).prev; if(Array.isArray(prev) && prev.some(x=>normPhone(x.clientPhone)===p || normPhone(x.ownerPhone)===p)) out.push({v, tag:'sold'}); }
+  });
+  const rank = {owner:0, client:1, sold:2};
+  return out.sort((a,b)=>rank[a.tag]-rank[b.tag] || String(a.v.vehicleNo).localeCompare(String(b.v.vehicleNo)));
+}
+
+// ── expiry dates from works + Excel register, per vehicle & document ──
+let _vehExpCache = null;
+function vehWorkExpIndex(){
+  if(_vehExpCache && _vehExpCache.w === allWorks && _vehExpCache.wl === allWorks.length && _vehExpCache.i === allImported && _vehExpCache.il === allImported.length) return _vehExpCache.map;
+  const map = new Map();
+  const add = (v, type, c) => {
+    let m = map.get(v); if(!m){ m = {}; map.set(v, m); }
+    const o = m[type];
+    if(!o || c.date > o.date || (c.date === o.date && c.ts > o.ts)) m[type] = c;
+  };
+  const scan = (w, src) => {
+    const its = workExpiryItems(w); if(!its.length) return;
+    const vs = workVehicles(w).map(normVeh).filter(Boolean); if(!vs.length) return;
+    its.forEach(i=>{
+      if(!VEH_DOC_TYPES.has(i.type)) return;
+      const c = {date: i.date, ts: Number(w.timestamp)||0, src, w, key: i.key};
+      vs.forEach(v=>add(v, i.type, c));
+    });
+  };
+  allWorks.forEach(w=>{ if(w.status!=='rejected') scan(w, 'work'); });
+  (allImported||[]).forEach(w=>scan(w, 'excel'));
+  _vehExpCache = {w: allWorks, wl: allWorks.length, i: allImported, il: (allImported||[]).length, map};
+  return map;
+}
+// extra details of a document (insurance company/policy, VLTD type) from the work that gave the date
+function _docInfoFromWork(type, w){
+  if(!w) return '';
+  let ex = {}; try{ ex = JSON.parse(w.completionExtras||'{}')||{}; }catch(e){}
+  if(type==='Insurance') return [ex.insCompany, ex.insPolicy?'Policy '+ex.insPolicy:''].filter(Boolean).join(' · ');
+  if(type==='VLTD'){
+    let t = ''; try{ const it = JSON.parse(w.vehicleWorkItems||'[]'); const r = Array.isArray(it) && it.find(x=>x.workType==='VLTD'); t = r && r.vltdType || ''; }catch(e){}
+    return [t==='Paper'?'Paper generation':t==='Machine'?'Machine':'', ex.vltdImei?'IMEI '+ex.vltdImei:''].filter(Boolean).join(' · ');
+  }
+  if(type==='Explosive') return ex.explosiveLicNo ? 'Licence '+ex.explosiveLicNo : '';
+  return '';
+}
+// Effective documents of a vehicle → [{type,label,date,src,srcLabel,info}]
+function vehicleDocs(vno, rec){
+  vno = normVeh(vno); rec = rec || vehByNo(vno);
+  const fromWorks = vehWorkExpIndex().get(vno) || {};
+  const d = rec ? vehData(rec) : {};
+  const man = d.exp || {}, info = d.info || {};
+  const out = [];
+  VEH_DOCS.forEach(([type,,label])=>{
+    const c = fromWorks[type], m = man[type];
+    let win = null;
+    if(m && m.setAt){
+      const newer = c && c.ts > m.setAt && (!m.date || c.date > m.date);
+      if(newer) win = {date:c.date, src:c.src, w:c.w};
+      else if(m.date) win = {date:m.date, src:'manual', by:m.by, at:m.setAt};
+    } else if(c) win = {date:c.date, src:c.src, w:c.w};
+    if(!win || !win.date) return;
+    const srcLabel = win.src==='work' ? 'Work #'+win.w.workNum : win.src==='excel' ? 'Excel register' : 'Added on vehicle'+(win.by?' by '+win.by:'');
+    let inf = '';
+    if(win.src==='manual') inf = type==='Insurance' ? [info.insCompany, info.insPolicy?'Policy '+info.insPolicy:''].filter(Boolean).join(' · ')
+      : type==='VLTD' ? (info.vltdType==='Paper'?'Paper generation':info.vltdType==='Machine'?'Machine':'')
+      : type==='Explosive' ? (info.explosiveLicNo?'Licence '+info.explosiveLicNo:'') : '';
+    else inf = _docInfoFromWork(type, win.w);
+    out.push({type, label, date: win.date, src: win.src, srcLabel, info: inf, workKey: win.w && win.w._key});
+  });
+  return out;
+}
+function _daysTo(iso){ const t = new Date(); t.setHours(0,0,0,0); return Math.round((expDateObj(iso)-t)/86400000); }
+function vehDocBadge(date){
+  const n = _daysTo(date);
+  const [bg, fg, txt] = n < 0 ? ['#fee2e2','#b91c1c', `expired ${-n}d ago`] : n <= 30 ? ['#ffedd5','#c2410c', n===0?'today':`${n}d left`] : ['#dcfce7','#15803d', n>365?Math.round(n/30)+' mo left':`${n}d left`];
+  return `<span style="background:${bg};color:${fg};border-radius:6px;padding:1px 7px;font-size:.68rem;font-weight:800;white-space:nowrap;">${txt}</span>`;
+}
+
+// Vehicle records with a date typed on them → shown on the Expiry page like works
+let _vehPseudoCache = null;
+function vehiclePseudoWorks(){
+  if(_vehPseudoCache && _vehPseudoCache.v === allVehicles && _vehPseudoCache.vl === allVehicles.length && _vehPseudoCache.e === vehWorkExpIndex()) return _vehPseudoCache.list;
+  const list = [];
+  allVehicles.forEach(v=>{
+    const d = vehData(v); if(!d.exp) return;
+    const docs = vehicleDocs(v.vehicleNo, v).filter(x=>x.src==='manual');
+    if(!docs.length) return;
+    const ex = {expiryResolved: d.expResolved || {}};
+    docs.forEach(x=>{ ex[VEH_DOC_KEY[x.type]] = x.date; });
+    list.push({_key:'veh:'+v._key, _vehRec: v._key, vehicle: v.vehicleNo, vehicles: v.vehicleNo,
+      ownerName: v.ownerName || v.clientName || '', clientName: v.clientName || '', phone: v.clientPhone || v.ownerPhone || '', clientId: v.clientId || '',
+      workNum: '', workType: 'VehicleRecord', status: 'done', timestamp: Number(v.updatedAt)||0, completionExtras: JSON.stringify(ex)});
+  });
+  _vehPseudoCache = {v: allVehicles, vl: allVehicles.length, e: vehWorkExpIndex(), list};
+  return list;
+}
+// a date typed on the vehicle that is the same or newer → hides the Excel register date for it
+function vehManualDate(vno, type){
+  const rec = vehByNo(vno); if(!rec) return '';
+  const m = (vehData(rec).exp||{})[type];
+  return m && m.date || '';
+}
+
+// ── saving ──
+async function vehSave(rec, patch, dataPatch, historyNote){
+  const d = {...vehData(rec||{})};
+  if(dataPatch) Object.assign(d, dataPatch);
+  if(historyNote) d.history = [...(Array.isArray(d.history)?d.history:[]), {at: Date.now(), by: currentUser.name, what: historyNote}].slice(-60);
+  const row = {...patch, data: JSON.stringify(d), updated_at: Date.now()};
+  if(rec){
+    const {error} = await _sb.from('vehicles').update(row).eq('id', rec._key);
+    if(error) throw error;
+  } else {
+    row.created_at = Date.now();
+    const {error} = await _sb.from('vehicles').insert(row);
+    if(error) throw error;
+  }
+}
+
+// ── New Work: who may use this vehicle ──
+// Returns the vehicles that belong to SOMEONE ELSE (by mobile). Allowed without a warning:
+// same mobile (client or owner), records with no mobile yet, RC Transfer rows, transferred
+// vehicles whose new owner is this person, and the owner himself coming for a vehicle an agent brought.
+function vehicleConflicts(vwRows, ownerName, clientName, phone){
+  if(!_vehTableOk || !allVehicles.length) return [];
+  const p = normPhone(phone), tmap = vehicleTransfers(), out = [], seen = new Set();
+  const clientIsOwner = !clientName || _nm(clientName)===_nm(ownerName);
+  vwRows.forEach(r=>{
+    if(r.workType==='Transfer') return;
+    String(r.vehicle||'').split(',').map(normVeh).filter(Boolean).forEach(v=>{
+      if(seen.has(v)) return; seen.add(v);
+      const rec = vehByNo(v); if(!rec) return;
+      const cp = normPhone(rec.clientPhone), op = normPhone(rec.ownerPhone);
+      if(!cp && !op) return;
+      if(p && (p===cp || p===op)) return;
+      const t = tmap[v]; if(t && isTransferOwner(t, ownerName, phone)) return;
+      if(clientIsOwner && rec.ownerName && _nm(rec.ownerName)===_nm(ownerName) && !op) return; // owner himself (agent brought it before)
+      out.push({vehicle: v, rec});
+    });
+  });
+  return out;
+}
+// Ask (owner/manager/creator) to move the vehicles — reason + 2 confirmations. Returns true to go on.
+function confirmVehicleMove(conf){
+  const lines = conf.map(c=>`${c.vehicle} → under ${c.rec.clientName||c.rec.ownerName||'another client'} (mobile ${c.rec.clientPhone||c.rec.ownerPhone||'—'})`).join('\n');
+  if(!canEditVehicles()){
+    toast(`🚫 ${conf.map(c=>c.vehicle).join(', ')} is under another client (${conf[0].rec.clientName||conf[0].rec.ownerName||'—'}). Check the vehicle number / client — ask the owner or manager if it really changed hands.`,'error');
+    return false;
+  }
+  if(!confirm(`⚠️ Vehicle under another client:\n\n${lines}\n\nMove ${conf.length>1?'these vehicles':'this vehicle'} to this client and save the work?`)) return false;
+  const reason = (prompt('Reason for moving (required):','')||'').trim();
+  if(!reason){ toast('Not saved — a reason is needed to move a vehicle','warn'); return false; }
+  if(!confirm(`Please confirm again: move ${conf.map(c=>c.vehicle).join(', ')} to this client?\nReason: ${reason}`)) return false;
+  conf.forEach(c=>{ c.reason = reason; });
+  return true;
+}
+
+// After a New Work is saved: add new vehicles, fill gaps, apply transfers and approved moves
+async function vehiclesAfterWorkSave({vwRows, ownerName, clientName, phone, clientId, workNum, moves}){
+  if(!_vehTableOk) return;
+  const p = normPhone(phone);
+  const clientIsOwner = !clientName || _nm(clientName)===_nm(ownerName);
+  const moveMap = new Map((moves||[]).map(m=>[m.vehicle, m]));
+  const done = new Set(); let failed = 0;
+  for(const r of vwRows){
+    for(const v of String(r.vehicle||'').split(',').map(normVeh).filter(Boolean)){
+      if(done.has(v)) continue; done.add(v);
+      const rec = vehByNo(v);
+      try {
+        const ch5 = String(r.chassisLast5||'').toUpperCase(), en5 = String(r.engineLast5||'').toUpperCase();
+        if(r.workType==='Transfer' && (r.buyerName || r.buyerMob)){
+          const bm = normPhone(r.buyerMob);
+          const prev = rec ? [...(Array.isArray(vehData(rec).prev)?vehData(rec).prev:[]), {ownerName: rec.ownerName, ownerPhone: rec.ownerPhone, clientPhone: rec.clientPhone, clientName: rec.clientName, until: new Date().toLocaleDateString('en-IN'), reason: 'RC Transfer', workNum}] : [];
+          const bcid = bm ? ((allWorks.find(w=>normPhone(w.phone)===bm && w.clientId)||{}).clientId || '') : '';
+          await vehSave(rec, {vehicle_no: v, owner_name: String(r.buyerName||'').toUpperCase(), owner_phone: bm, client_phone: bm || (rec?rec.clientPhone:p), client_name: String(r.buyerName||'').toUpperCase(), client_id: bm ? bcid : (rec?rec.clientId:clientId),
+            chassis_last5: ch5 || (rec&&rec.chassisLast5) || '', engine_last5: en5 || (rec&&rec.engineLast5) || ''}, {prev}, `RC Transfer (Work #${workNum}) to ${r.buyerName||bm}`);
+          continue;
+        }
+        const mv = moveMap.get(v);
+        if(rec && mv){
+          const prev = [...(Array.isArray(vehData(rec).prev)?vehData(rec).prev:[]), {ownerName: rec.ownerName, ownerPhone: rec.ownerPhone, clientPhone: rec.clientPhone, clientName: rec.clientName, until: new Date().toLocaleDateString('en-IN'), reason: 'Moved: '+mv.reason, workNum}];
+          await vehSave(rec, {owner_name: ownerName.toUpperCase(), owner_phone: clientIsOwner ? p : '', client_phone: p, client_name: (clientName||ownerName).toUpperCase(), client_id: clientId,
+            chassis_last5: ch5 || rec.chassisLast5 || '', engine_last5: en5 || rec.engineLast5 || ''}, {prev}, `Moved to ${clientName||ownerName} (${p}) in Work #${workNum} — ${mv.reason}`);
+          auditLog('VEHICLE_MOVED', {vehicle: v, from: (rec.clientName||rec.ownerName||'')+' '+(rec.clientPhone||rec.ownerPhone||''), to: (clientName||ownerName)+' '+p, reason: mv.reason, workNum});
+          continue;
+        }
+        if(!rec){
+          await vehSave(null, {vehicle_no: v, client_phone: p, client_name: (clientName||ownerName).toUpperCase(), client_id: clientId||'',
+            owner_name: ownerName.toUpperCase(), owner_phone: clientIsOwner ? p : '', chassis_last5: ch5, engine_last5: en5, gbw: ''}, {}, `Added from Work #${workNum}`);
+          continue;
+        }
+        // existing: only fill what is missing (never change who it belongs to here)
+        const patch = {};
+        if(!normPhone(rec.clientPhone) && !normPhone(rec.ownerPhone)){ patch.client_phone = p; patch.client_name = (clientName||ownerName).toUpperCase(); patch.client_id = clientId||''; if(clientIsOwner) patch.owner_phone = p; if(!rec.ownerName) patch.owner_name = ownerName.toUpperCase(); }
+        else if(clientIsOwner && !normPhone(rec.ownerPhone) && rec.ownerName && _nm(rec.ownerName)===_nm(ownerName)) patch.owner_phone = p;
+        if(!rec.clientId && clientId && normPhone(rec.clientPhone)===p) patch.client_id = clientId;
+        if(ch5 && !rec.chassisLast5) patch.chassis_last5 = ch5;
+        if(en5 && !rec.engineLast5) patch.engine_last5 = en5;
+        if(Object.keys(patch).length) await vehSave(rec, patch, null, null);
+      } catch(e){ failed++; console.warn('vehicle update', v, e); }
+    }
+  }
+  if(failed) toast(`Work saved, but ${failed} vehicle(s) could not be added to the vehicle list`,'warn');
+}
+
+// ── Build / top up the vehicle list from works + Excel register (owner) ──
+function _vehicleListPlan(){
+  const idx = vehIndex();
+  const acc = new Map(); // v -> state
+  const works = allWorks.filter(w=>w.status!=='rejected').slice().sort((a,b)=>(workDateKey(a)||0)-(workDateKey(b)||0) || (Number(a.timestamp)||0)-(Number(b.timestamp)||0));
+  for(const w of works){
+    let items = []; try{ items = JSON.parse(w.vehicleWorkItems||'[]'); }catch(e){}
+    if(!Array.isArray(items) || !items.length) items = [{vehicle: w.vehicles||w.vehicle, workType: w.workType, chassisLast5: w.chassisLast5, engineLast5: w.engineLast5}];
+    const p = normPhone(w.phone), own = String(w.ownerName||'').trim(), cl = String(w.clientName||'').trim();
+    const clientIsOwner = !cl || _nm(cl)===_nm(own);
+    items.forEach(r=>{
+      String(r && r.vehicle || '').split(',').map(normVeh).filter(Boolean).forEach(v=>{
+        let s = acc.get(v); if(!s){ s = {v, phones: new Map(), prev: [], ch5:'', en5:''}; acc.set(v, s); }
+        if(r.chassisLast5) s.ch5 = String(r.chassisLast5).toUpperCase(); if(r.engineLast5) s.en5 = String(r.engineLast5).toUpperCase();
+        if(r.workType==='Transfer' && (r.buyerName || r.buyerMob)){
+          if(s.cur) s.prev.push({ownerName: s.cur.ownerName, ownerPhone: s.cur.ownerPhone, clientPhone: s.cur.clientPhone, clientName: s.cur.clientName, until: w.date||'', reason:'RC Transfer', workNum: w.workNum});
+          const bm = normPhone(r.buyerMob);
+          s.cur = {ownerName: String(r.buyerName||'').toUpperCase(), ownerPhone: bm, clientPhone: bm || p, clientName: String(r.buyerName||'').toUpperCase(), clientId: bm ? '' : (w.clientId||'')};
+          s.phones = new Map(); if(s.cur.clientPhone) s.phones.set(s.cur.clientPhone, {name: s.cur.clientName, owner: _nm(s.cur.ownerName), workNum: w.workNum});
+          return;
+        }
+        if(!p) return;
+        s.phones.set(p, {name: (cl||own).toUpperCase(), owner: _nm(own), workNum: w.workNum, cid: w.clientId||''});
+        const prevOwnerPhone = s.cur && s.cur.ownerPhone;
+        s.cur = {ownerName: own.toUpperCase(), ownerPhone: clientIsOwner ? p : (s.cur && _nm(s.cur.ownerName)===_nm(own) ? (prevOwnerPhone||'') : ''), clientPhone: p, clientName: (cl||own).toUpperCase(), clientId: w.clientId||''};
+      });
+    });
+  }
+  // Excel register: by mobile only
+  const cidByPhone = new Map(); allWorks.forEach(w=>{ const p = normPhone(w.phone); if(p && w.clientId && !cidByPhone.has(p)) cidByPhone.set(p, w.clientId); });
+  (allImported||[]).forEach(w=>{
+    const v = normVeh(w.vehicle); if(!v || acc.has(v)) return;
+    const p = normPhone(w.phone);
+    acc.set(v, {v, phones: new Map(p?[[p,{name:w.ownerName, owner:_nm(w.ownerName)}]]:[]), prev: [], ch5:'', en5:'', excel: true,
+      cur: {ownerName: (w.ownerName&&w.ownerName!=='—')?w.ownerName:'', ownerPhone: p, clientPhone: p, clientName: (w.ownerName&&w.ownerName!=='—')?w.ownerName:'', clientId: p ? (cidByPhone.get(p)||'') : ''}});
+  });
+  const add = [], review = [];
+  acc.forEach(s=>{
+    if(idx.has(s.v)) return;                     // already in the list — never overwritten
+    const cur = s.cur || {ownerName:'', ownerPhone:'', clientPhone:'', clientName:'', clientId:''};
+    // more than one mobile since the last transfer, not just owner + agent → owner decides
+    const others = [...s.phones.entries()].filter(([ph])=>ph!==cur.clientPhone && ph!==cur.ownerPhone);
+    const conflict = others.filter(([,o])=>o.owner !== _nm(cur.ownerName));
+    const data = {history:[{at: Date.now(), by: currentUser.name, what: s.excel ? 'Added from Excel register' : 'Added from past works'}]};
+    if(s.prev.length) data.prev = s.prev;
+    if(conflict.length){ data.review = {others: conflict.map(([ph,o])=>({phone: ph, name: o.name, workNum: o.workNum||'', cid: o.cid||''}))}; review.push(s.v); }
+    add.push({vehicle_no: s.v, client_phone: cur.clientPhone||'', client_name: cur.clientName||'', client_id: cur.clientId||'', owner_name: cur.ownerName||'', owner_phone: cur.ownerPhone||'',
+      chassis_last5: s.ch5, engine_last5: s.en5, gbw: '', data: JSON.stringify(data), created_at: Date.now(), updated_at: Date.now()});
+  });
+  return {add, review};
+}
+let _vehBuildBusy = false;
+async function buildVehicleList(){
+  if(!canOwnVehicles() || !vehTableReady() || _vehBuildBusy) return;
+  const plan = _vehicleListPlan();
+  if(!plan.add.length){ toast('Vehicle list is up to date ✅','success'); return; }
+  if(!confirm(`Add ${plan.add.length.toLocaleString('en-IN')} vehicle(s) to the vehicle list from past works and the Excel register?${plan.review.length?`\n\n${plan.review.length} of them were used by more than one client — they will be marked "Needs review" for you to check.`:''}\n\nVehicles already in the list are not changed.`)) return;
+  _vehBuildBusy = true;
+  const st = document.getElementById('vehBuildStatus');
+  let saved = 0, err = '';
+  try {
+    for(let i=0; i<plan.add.length; i+=400){
+      const part = plan.add.slice(i, i+400);
+      const {error} = await _sb.from('vehicles').insert(part);
+      if(error) throw error;
+      saved += part.length;
+      if(st) st.textContent = `Saving… ${saved.toLocaleString('en-IN')} / ${plan.add.length.toLocaleString('en-IN')}`;
+    }
+  } catch(e){ err = e.message||String(e); }
+  _vehBuildBusy = false;
+  await loadAllData();
+  renderVehicleBar();
+  toast(err ? `Stopped after ${saved} vehicles: ${err}` : `✅ ${saved.toLocaleString('en-IN')} vehicles added to the list`, err?'error':'success');
+}
+
+// ── Client History: vehicle list bar (counts, build, review) ──
+function renderVehicleBar(){
+  const el = document.getElementById('vehBar'); if(!el) return;
+  if(!canOwnVehicles()){ el.innerHTML = ''; return; }
+  if(!_vehTableOk){ el.innerHTML = `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:9px 12px;font-size:.8rem;margin-bottom:12px;">🚗 <strong>Vehicle list is not set up yet.</strong> Run <em>officeos-vehicles-quotations.sql</em> once in Supabase → SQL Editor, then reload.</div>`; return; }
+  const review = allVehicles.filter(v=>vehData(v).review).length;
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--grayb);border-radius:10px;padding:8px 12px;font-size:.8rem;margin-bottom:12px;">
+    <span>🚗 Vehicle list: <strong>${allVehicles.length.toLocaleString('en-IN')}</strong> vehicles</span>
+    ${review?`<button class="btn btn-sm" style="background:#fef3c7;color:#92400e;" onclick="showVehicleReview()">⚠️ ${review} need review</button>`:''}
+    <button class="btn btn-sm btn-outline" onclick="buildVehicleList()">🔄 Add missing vehicles from works & Excel</button>
+    <span id="vehBuildStatus" style="color:var(--gray);"></span>
+  </div>`;
+}
+function showVehicleReview(){
+  const list = allVehicles.filter(v=>vehData(v).review);
+  document.getElementById('vehReviewBody').innerHTML = !list.length ? '<div class="nd">Nothing to review ✅</div>' : list.map(v=>{
+    const r = vehData(v).review;
+    return `<div style="border:1px solid var(--grayb);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:.82rem;">
+      <div style="font-weight:800;font-family:var(--font-num);">${esc(v.vehicleNo)}</div>
+      <div style="margin:4px 0;">Now under: <strong>${esc(v.clientName||v.ownerName||'—')}</strong> · ${esc(v.clientPhone||'—')}${v.ownerName&&_nm(v.ownerName)!==_nm(v.clientName)?' · owner '+esc(v.ownerName):''}</div>
+      <div style="color:var(--gray);">Also used by: ${(r.others||[]).map(o=>`<strong>${esc(o.name||'—')}</strong> (${esc(o.phone)})${o.workNum?' in Work #'+esc(o.workNum):''}`).join(', ')}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+        <button class="btn btn-sm btn-outline" onclick="vehReviewKeep('${v._key}')">✅ Keep with ${esc(v.clientName||v.ownerName||'current')}</button>
+        ${(r.others||[]).map((o,i)=>`<button class="btn btn-sm" style="background:#fef3c7;color:#92400e;" onclick="vehReviewMove('${v._key}',${i})">↪ Move to ${esc(o.name||o.phone)}</button>`).join('')}
+      </div></div>`;
+  }).join('');
+  openModal('vehReviewModal');
+}
+async function vehReviewKeep(key){
+  const v = allVehicles.find(x=>x._key===key); if(!v) return;
+  try { await vehSave(v, {}, {review: undefined}, 'Review: kept with '+(v.clientName||v.ownerName||'')); await loadAllData(); showVehicleReview(); renderVehicleBar(); }
+  catch(e){ toast('Error: '+e.message,'error'); }
+}
+async function vehReviewMove(key, i){
+  const v = allVehicles.find(x=>x._key===key); if(!v || !canOwnVehicles()) return;
+  const o = (vehData(v).review.others||[])[i]; if(!o) return;
+  if(!confirm(`Move ${v.vehicleNo} to ${o.name||o.phone} (${o.phone})?`)) return;
+  if(!confirm(`Please confirm again: ${v.vehicleNo} will be listed under ${o.name||o.phone}.`)) return;
+  const prev = [...(Array.isArray(vehData(v).prev)?vehData(v).prev:[]), {ownerName: v.ownerName, ownerPhone: v.ownerPhone, clientPhone: v.clientPhone, clientName: v.clientName, until: new Date().toLocaleDateString('en-IN'), reason:'Moved (review)'}];
+  try {
+    await vehSave(v, {client_phone: o.phone, client_name: o.name||'', client_id: o.cid||'', owner_phone: _nm(o.name)===_nm(v.ownerName) ? o.phone : ''}, {review: undefined, prev}, `Review: moved to ${o.name||''} (${o.phone})`);
+    auditLog('VEHICLE_MOVED', {vehicle: v.vehicleNo, from: (v.clientName||'')+' '+(v.clientPhone||''), to: (o.name||'')+' '+o.phone, reason: 'vehicle list review'});
+    await loadAllData(); showVehicleReview(); renderVehicleBar();
+  } catch(e){ toast('Error: '+e.message,'error'); }
+}
+
+// ── Client History → 🚗 Vehicles tab ──
+function chVehiclesHTML(phone, cid, name){
+  if(!_vehTableOk) return `<div class="nd" style="padding:14px;">🚗 Vehicle list is not set up yet — the owner needs to run the vehicles SQL once in Supabase.</div>`;
+  const list = clientVehicles(phone, cid);
+  const head = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+    <div style="font-weight:800;font-size:.9rem;">🚗 Vehicles of ${esc(name||phone||'client')} <span style="font-weight:400;color:var(--gray);">(${list.filter(x=>x.tag!=='sold').length})</span></div>
+    <button class="btn btn-sm btn-primary" onclick="openVehicleModal(null,'${chJsq(phone||'')}','${chJsq(cid||'')}','${chJsq(name||'')}')">➕ Add vehicle</button>
+  </div>`;
+  if(!list.length) return head + '<div class="nd" style="padding:14px;">No vehicles linked to this client yet.</div>';
+  return head + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;">${list.map(({v,tag})=>vehicleCardHTML(v, tag)).join('')}</div>`;
+}
+function vehicleCardHTML(v, tag){
+  const d = vehData(v), docs = vehicleDocs(v.vehicleNo, v);
+  const tagHtml = tag==='owner' ? '<span class="badge bg" style="font-size:.66rem;">👤 Owner</span>'
+    : tag==='client' ? `<span class="badge by" style="font-size:.66rem;">🤝 Client — not owner</span>`
+    : '<span class="badge bgr" style="font-size:.66rem;">🔁 Sold / moved</span>';
+  const ownerLine = tag==='client' ? `Owner: <strong>${esc(v.ownerName||'—')}</strong>` : tag==='sold' ? `Now with <strong>${esc(v.ownerName||v.clientName||'—')}</strong>` : (v.clientName && _nm(v.clientName)!==_nm(v.ownerName) ? `Brought by ${esc(v.clientName)}` : '');
+  const sorted = docs.slice().sort((a,b)=>a.date<b.date?-1:1);
+  return `<div style="border:1.5px solid ${tag==='sold'?'var(--grayb)':'#c7d2fe'};background:${tag==='sold'?'var(--bg2)':'#fff'};border-radius:12px;padding:12px 14px;${tag==='sold'?'opacity:.75;':''}">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+      <div><div style="font-family:var(--font-num);font-weight:800;font-size:1.05rem;letter-spacing:.5px;">${esc(v.vehicleNo)}</div>
+        <div style="font-size:.74rem;color:var(--text2);margin-top:2px;">${ownerLine}</div></div>
+      ${tagHtml}
+    </div>
+    <div style="font-size:.72rem;color:var(--gray);margin:6px 0;">${[v.chassisLast5?'Chassis …'+esc(v.chassisLast5):'', v.engineLast5?'Engine …'+esc(v.engineLast5):'', v.gbw?'GBW '+esc(v.gbw)+' kg':''].filter(Boolean).join(' · ')||'—'}
+      ${d.rc&&d.rc.url?` · <a href="${esc(d.rc.url)}" target="_blank" style="color:var(--p);font-weight:700;">📄 RC</a>`:' · <span style="color:#b45309;">no RC</span>'}</div>
+    ${sorted.length ? `<table style="width:100%;font-size:.76rem;border-collapse:collapse;">${sorted.map(x=>`<tr style="border-top:1px solid var(--grayb);">
+      <td style="padding:4px 4px 4px 0;white-space:nowrap;">${esc(x.label)}${x.info?`<div style="font-size:.66rem;color:var(--gray);">${esc(x.info)}</div>`:''}</td>
+      <td style="padding:4px;font-family:var(--font-num);font-weight:700;white-space:nowrap;">${esc(isoToDmy(x.date))}</td>
+      <td style="padding:4px 0;text-align:right;">${vehDocBadge(x.date)}<div style="font-size:.62rem;color:var(--text3);">${esc(x.srcLabel)}</div></td></tr>`).join('')}</table>`
+      : '<div style="font-size:.76rem;color:var(--gray);">No expiry dates yet</div>'}
+    ${tag==='sold'?'':`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
+      <button class="btn btn-sm btn-outline" onclick="openVehicleModal('${v._key}')">${canEditVehicles()?'✏️ Edit details':'👁️ Details'}</button>
+      <button class="btn btn-sm btn-outline" onclick="newWorkForVehicle('${v._key}')">➕ New Work</button>
+      ${(v.clientPhone||v.ownerPhone)&&sorted.some(x=>_daysTo(x.date)<=30)?`<button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="waVehicleReminder('${v._key}')">📱 Remind</button>`:''}
+    </div>`}
+  </div>`;
+}
+function waVehicleReminder(key){
+  const v = allVehicles.find(x=>x._key===key); if(!v) return;
+  const ph = normPhone(v.clientPhone||v.ownerPhone); if(!ph){ toast('No mobile for this vehicle','warn'); return; }
+  const due = vehicleDocs(v.vehicleNo, v).filter(x=>_daysTo(x.date)<=30);
+  const msg = `🚗 *Nandan Legal Services*\n\nDear ${v.clientName||v.ownerName||'Sir/Madam'},\n\nFor your vehicle *${v.vehicleNo}*:\n${due.map(x=>`• ${x.label.replace(/^\S+\s/,'')}: ${_daysTo(x.date)<0?'expired on':'expires on'} ${isoToDmy(x.date)}`).join('\n')}\n\nPlease visit us for renewal.\n📞 94505 56304`;
+  window.open('https://wa.me/91'+ph+'?text='+encodeURIComponent(msg), '_blank');
+}
+function newWorkForVehicle(key){
+  const v = allVehicles.find(x=>x._key===key); if(!v) return;
+  showPage('newWork');
+  setTimeout(()=>{
+    const set = (id,val)=>{ const el = document.getElementById(id); if(el && val && !el.value.trim()) el.value = val; };
+    const ownerIsClient = !v.clientName || _nm(v.clientName)===_nm(v.ownerName);
+    set('w_name', v.ownerName || v.clientName); set('w_phone', normPhone(v.clientPhone||v.ownerPhone));
+    if(!ownerIsClient) set('w_clientName', v.clientName);
+    const vi = document.querySelector('#vehicleWorkList .vw-row .vehicle-input');
+    if(vi && !vi.value.trim()){ vi.value = v.vehicleNo; try{ autoFillVehicleNums(vi); }catch(e){} }
+  }, 60);
+}
+
+// ── Add / edit a vehicle ──
+let _vehEdit = null;
+function openVehicleModal(key, phone, cid, name){
+  if(!vehTableReady()) return;
+  const v = key ? allVehicles.find(x=>x._key===key) : null;
+  if(key && !v) return;
+  const ro = !!v && !canEditVehicles();
+  _vehEdit = {key: v ? v._key : null, phone: phone||'', cid: cid||'', name: name||''};
+  const d = v ? vehData(v) : {};
+  const info = d.info || {};
+  const docs = v ? vehicleDocs(v.vehicleNo, v) : [];
+  const cur = Object.fromEntries(docs.map(x=>[x.type, x]));
+  const dis = ro ? ' disabled' : '';
+  const inp = (id, val, ph, extra='') => `<input type="text" id="${id}" value="${esc(val||'')}" placeholder="${ph}"${dis} ${extra} style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;"/>`;
+  document.getElementById('vehModalTitle').textContent = v ? '🚗 '+v.vehicleNo : '🚗 Add vehicle';
+  const clientIsOwnerDefault = !v || !v.ownerName || _nm(v.ownerName)===_nm(v.clientName);
+  document.getElementById('vehModalBody').innerHTML = `
+    <div class="g2">
+      <div class="field"><label>Vehicle No. *</label>${inp('vm_no', v?v.vehicleNo:'', 'UP32AB1234', (v?'disabled ':'')+'style="text-transform:uppercase;"')}</div>
+      <div class="field"><label>GBW (kg)</label>${inp('vm_gbw', v&&v.gbw, 'Gross vehicle weight', 'inputmode="numeric"')}</div>
+    </div>
+    <div class="g2">
+      <div class="field"><label>Client (who brings work)</label>${inp('vm_cname', v?v.clientName:(name||''), 'Client name')}</div>
+      <div class="field"><label>Client mobile</label>${inp('vm_cphone', v?v.clientPhone:(phone||''), '10-digit mobile', 'maxlength="10" inputmode="numeric"'+(v&&!canOwnVehicles()?' disabled':''))}</div>
+    </div>
+    <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;margin:-2px 0 8px;"><input type="checkbox" id="vm_isowner" ${clientIsOwnerDefault?'checked':''}${dis} onchange="document.getElementById('vm_ownerWrap').style.display=this.checked?'none':''"/> Client is the owner</label>
+    <div class="g2" id="vm_ownerWrap" style="${clientIsOwnerDefault?'display:none;':''}">
+      <div class="field"><label>Owner name (RC)</label>${inp('vm_oname', v?v.ownerName:'', 'Owner as on RC')}</div>
+      <div class="field"><label>Owner mobile (optional)</label>${inp('vm_ophone', v&&_nm(v.ownerName)!==_nm(v.clientName)?v.ownerPhone:'', '10-digit mobile', 'maxlength="10" inputmode="numeric"')}</div>
+    </div>
+    <div class="g2">
+      <div class="field"><label>Chassis (last 5)</label>${inp('vm_ch', v&&v.chassisLast5, 'Last 5', 'maxlength="5" style="text-transform:uppercase;"')}</div>
+      <div class="field"><label>Engine (last 5)</label>${inp('vm_en', v&&v.engineLast5, 'Last 5', 'maxlength="5" style="text-transform:uppercase;"')}</div>
+    </div>
+    <div class="field"><label>RC certificate ${d.rc&&d.rc.url?`· <a href="${esc(d.rc.url)}" target="_blank" style="color:var(--p);">open current</a> <span style="font-weight:400;color:var(--gray);">(${esc(d.rc.name||'')} · ${d.rc.at?new Date(d.rc.at).toLocaleDateString('en-IN'):''})</span>`:''}</label>
+      <input type="file" id="vm_rc" accept="image/*,application/pdf" ${ro&&v?'disabled':''}/>
+      ${(d.rcHistory||[]).length?`<div style="font-size:.72rem;color:var(--gray);margin-top:4px;">Previous: ${d.rcHistory.map((r,i)=>`<a href="${esc(r.url)}" target="_blank" style="color:var(--gray);">v${i+1} (${r.at?new Date(r.at).toLocaleDateString('en-IN'):''})</a>`).join(' · ')}</div>`:''}
+      ${d.rc&&d.rc.url?'<div style="font-size:.72rem;color:var(--gray);">Choosing a file replaces the shown RC; the old one is kept under "Previous".</div>':''}</div>
+    <div style="font-weight:800;font-size:.85rem;margin:6px 0 8px;">📅 Expiry dates</div>
+    <div style="font-size:.72rem;color:var(--gray);margin-bottom:8px;">Filled automatically from this vehicle's works and the Excel register. A date you change here is kept until a newer work brings a later date. Leave a box empty to keep it as it is.</div>
+    ${VEH_DOCS.map(([type,,label])=>{
+      const c = cur[type];
+      const extra = type==='Insurance' ? `<div class="g2" style="margin-top:4px;">${inp('vm_inscomp', info.insCompany, 'Company')}${inp('vm_inspol', info.insPolicy, 'Policy no.')}</div>`
+        : type==='VLTD' ? `<select id="vm_vltdtype"${dis} style="width:100%;padding:7px 9px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.82rem;margin-top:4px;"><option value="">— VLTD type —</option><option value="Paper"${info.vltdType==='Paper'?' selected':''}>Paper generation</option><option value="Machine"${info.vltdType==='Machine'?' selected':''}>Machine</option></select>`
+        : type==='Explosive' ? `<div style="margin-top:4px;">${inp('vm_explic', info.explosiveLicNo, 'Licence no.')}</div>` : '';
+      return `<div style="display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:start;padding:6px 0;border-top:1px solid var(--grayb);">
+        <div style="font-size:.8rem;font-weight:700;padding-top:6px;">${esc(label)}${c?`<div style="font-size:.66rem;font-weight:400;color:var(--gray);">${esc(c.srcLabel)}</div>`:''}</div>
+        <div><input type="date" id="vm_exp_${type}" value="${c?esc(c.date):''}" data-orig="${c?esc(c.date):''}"${dis} style="width:100%;padding:7px 9px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.84rem;"/>${extra}</div></div>`;
+    }).join('')}
+    ${v && (d.history||[]).length ? `<details style="margin-top:10px;font-size:.76rem;"><summary style="cursor:pointer;font-weight:700;">🕘 History (${d.history.length})</summary>${d.history.slice().reverse().map(h=>`<div style="padding:3px 0;border-bottom:1px solid var(--grayb);">${new Date(h.at).toLocaleDateString('en-IN')} · ${esc(h.by||'')} · ${esc(h.what||'')}</div>`).join('')}</details>` : ''}
+    ${v && (d.prev||[]).length ? `<div style="font-size:.74rem;color:var(--gray);margin-top:6px;">Earlier with: ${d.prev.map(p=>`${esc(p.clientName||p.ownerName||'—')} (${esc(p.clientPhone||p.ownerPhone||'—')}) till ${esc(p.until||'')}${p.reason?' — '+esc(p.reason):''}`).join('; ')}</div>` : ''}`;
+  document.getElementById('vehModalSave').style.display = ro ? 'none' : '';
+  document.getElementById('vehModalDelete').style.display = (v && canOwnVehicles()) ? '' : 'none';
+  openModal('vehModal');
+}
+let _vehSaveBusy = false;
+async function saveVehicleModal(){
+  if(_vehSaveBusy || !_vehEdit) return;
+  const g = id => (document.getElementById(id)?.value||'').trim();
+  const v = _vehEdit.key ? allVehicles.find(x=>x._key===_vehEdit.key) : null;
+  const no = v ? v.vehicleNo : normVeh(g('vm_no'));
+  if(!no || no.length < 4){ toast('Enter the vehicle number','error'); return; }
+  if(!v){
+    const ex = vehByNo(no);
+    if(ex){ toast(`${no} is already in the list${ex.clientName?' under '+ex.clientName:''}`,'error'); return; }
+  }
+  const cphone = normPhone(g('vm_cphone')), cname = g('vm_cname').toUpperCase();
+  if(g('vm_cphone') && cphone.length!==10){ toast('Client mobile must be 10 digits','error'); return; }
+  const isOwner = document.getElementById('vm_isowner').checked;
+  const oname = isOwner ? cname : g('vm_oname').toUpperCase();
+  const ophone = isOwner ? cphone : normPhone(g('vm_ophone'));
+  if(!isOwner && g('vm_ophone') && ophone.length!==10){ toast('Owner mobile must be 10 digits','error'); return; }
+  // same mobile on another client's vehicle is fine; the VEHICLE itself must not belong to another client
+  const patch = {vehicle_no: no, client_name: cname, owner_name: oname, owner_phone: ophone, chassis_last5: g('vm_ch').toUpperCase(), engine_last5: g('vm_en').toUpperCase(), gbw: g('vm_gbw')};
+  if(!v || canOwnVehicles()){ patch.client_phone = cphone; patch.client_id = cphone ? ((allWorks.find(w=>normPhone(w.phone)===cphone && w.clientId)||{}).clientId || (v&&normPhone(v.clientPhone)===cphone?v.clientId:'') || _vehEdit.cid || '') : ''; }
+  const d = v ? vehData(v) : {};
+  const exp = {...(d.exp||{})}, changed = [];
+  VEH_DOCS.forEach(([type,,label])=>{
+    const el = document.getElementById('vm_exp_'+type); if(!el) return;
+    const val = el.value || '', orig = el.dataset.orig || '';
+    if(val === orig) return;
+    if(!val && !orig) return;
+    exp[type] = {date: val, setAt: Date.now(), by: currentUser.name};
+    changed.push(label.replace(/^\S+\s/,'')+': '+(val?isoToDmy(val):'cleared'));
+  });
+  const info = {...(d.info||{}), insCompany: g('vm_inscomp'), insPolicy: g('vm_inspol'), vltdType: g('vm_vltdtype'), explosiveLicNo: g('vm_explic')};
+  const dataPatch = {exp, info};
+  _vehSaveBusy = true;
+  const btn = document.getElementById('vehModalSave'); btn.disabled = true; btn.textContent = '⏳ Saving…';
+  try {
+    const file = document.getElementById('vm_rc')?.files?.[0];
+    if(file){
+      const url = await uploadDocToStorage(file, 'rc_'+no);
+      if(!url) throw new Error('RC upload failed');
+      if(d.rc && d.rc.url) dataPatch.rcHistory = [...(d.rcHistory||[]), d.rc];
+      dataPatch.rc = {url, name: file.name, at: Date.now(), by: currentUser.name};
+      changed.push('RC '+(d.rc&&d.rc.url?'replaced':'uploaded'));
+    }
+    const note = v ? (changed.length ? 'Edited: '+changed.join(', ') : 'Edited details') : 'Added by hand';
+    await vehSave(v, patch, dataPatch, note);
+    toast(v ? '✅ Vehicle updated' : `✅ ${no} added`,'success');
+    closeModal('vehModal');
+    await loadAllData();
+    chRenderLedger();
+  } catch(e){
+    toast((/duplicate|unique/i.test(e.message||'') ? `${no} is already in the list` : 'Not saved: '+e.message),'error');
+  } finally { _vehSaveBusy = false; btn.disabled = false; btn.textContent = '💾 Save'; }
+}
+async function deleteVehicleModal(){
+  const v = _vehEdit && _vehEdit.key && allVehicles.find(x=>x._key===_vehEdit.key);
+  if(!v || !canOwnVehicles()) return;
+  if(!confirm(`Delete ${v.vehicleNo} from the vehicle list?\n\nIts works are NOT touched — only the vehicle record (typed dates, GBW, RC link) is removed.`)) return;
+  if(!confirm('Please confirm again: delete '+v.vehicleNo+'?')) return;
+  const {error} = await _sb.from('vehicles').delete().eq('id', v._key);
+  if(error){ toast('Error: '+error.message,'error'); return; }
+  auditLog('DELETE_VEHICLE', {vehicle: v.vehicleNo, client: v.clientName, phone: v.clientPhone});
+  closeModal('vehModal'); await loadAllData(); chRenderLedger();
+  toast('Vehicle removed from the list','success');
+}
+
+// ── New Work: suggest the client's vehicles ──
+function refreshNewWorkVehicleList(){
+  const dl = document.getElementById('nwVehList'); if(!dl) return;
+  const p = normPhone(document.getElementById('w_phone')?.value);
+  if(!p || p.length!==10 || !_vehTableOk){ dl.innerHTML = ''; return; }
+  const list = clientVehicles(p, '').filter(x=>x.tag!=='sold');
+  dl.innerHTML = list.map(({v,tag})=>{
+    const soon = vehicleDocs(v.vehicleNo, v).filter(x=>_daysTo(x.date)<=45).map(x=>x.label.replace(/^\S+\s/,'')+(_daysTo(x.date)<0?' expired':' '+isoToDmy(x.date)));
+    return `<option value="${esc(v.vehicleNo)}">${esc(tag==='owner'?'Owner':'Client · owner '+(v.ownerName||''))}${soon.length?' · '+esc(soon.join(', ')):''}</option>`;
+  }).join('');
+}
+document.addEventListener('focusin', e=>{
+  const t = e.target;
+  if(t && t.classList && t.classList.contains('vehicle-input') && t.closest('#page-newWork')){
+    if(!t.getAttribute('list')) t.setAttribute('list','nwVehList');
+    refreshNewWorkVehicleList();
+  }
+});
+
+// ============================================================
+// QUOTATIONS (Client History) — saved in the `quotations` table, number QT-<year>-<0001>.
+// The printable quotation is built from the saved data each time, so it always matches.
+// Never touches dues, payments or the ledger.
+// ============================================================
+const QUOTE_FIRM = {name: 'Nandan Legal Services', phone: '94505 56304'};
+const QUOTE_STATUSES = ['Draft','Sent','Accepted','Converted','Cancelled'];
+let _quoteEdit = null, _quoteSaveBusy = false, _pendingQuoteConvert = null;
+
+function quoteItems(q){ try{ const a = JSON.parse(q.items||'[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function quoteRowTotal(r){
+  const parts = ['govt','fine','ours'].map(k=>Number(r[k])||0);
+  return parts.some(x=>x) ? parts.reduce((s,x)=>s+x,0) : (Number(r.total)||0);
+}
+function clientQuotes(phone, cid){
+  const p = normPhone(phone);
+  return allQuotes.filter(q=>(p && normPhone(q.clientPhone)===p) || (cid && cid!=='—' && q.clientId===cid))
+    .sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
+}
+function _qWorkTypeOptions(sel){
+  return '<option value="">— Work —</option>' + EW_WORK_TYPES.map(t=>`<option value="${t.val}"${t.val===sel?' selected':''}>${t.label}</option>`).join('');
+}
+
+// ── Client History → 📄 Quotations tab ──
+function chQuotesHTML(phone, cid, name){
+  if(!_quoteTableOk) return `<div class="nd" style="padding:14px;">📄 Quotations are not set up yet — the owner needs to run the vehicles/quotations SQL once in Supabase.</div>`;
+  const list = clientQuotes(phone, cid);
+  const head = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+    <div style="font-weight:800;font-size:.9rem;">📄 Quotations <span style="font-weight:400;color:var(--gray);">(${list.length})</span></div>
+    <button class="btn btn-sm btn-primary" onclick="openQuoteModal(null,'${chJsq(phone||'')}','${chJsq(cid||'')}','${chJsq(name||'')}')">📄 New Quotation</button>
+  </div>`;
+  if(!list.length) return head + '<div class="nd" style="padding:14px;">No quotations for this client yet.</div>';
+  return head + `<div class="ox"><table class="wt"><thead><tr><th>No.</th><th>Date</th><th>Vehicles / work</th><th style="text-align:right;">Total</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.map(q=>{
+      const its = quoteItems(q);
+      const what = its.slice(0,3).map(r=>`${esc(r.vehicle||'')} ${esc(wtLabelPlain(r.workType)||r.workType||'')}`).join(', ') + (its.length>3?` +${its.length-3} more`:'');
+      return `<tr>
+        <td style="font-family:var(--font-num);font-weight:800;white-space:nowrap;">${esc(q.quoteNo)}</td>
+        <td style="white-space:nowrap;">${esc(fmtDate(q.date||''))}</td>
+        <td style="font-size:.78rem;">${what||'—'}</td>
+        <td style="text-align:right;font-family:var(--font-num);font-weight:800;">${inr(Number(q.total)||0)}</td>
+        <td><select onchange="setQuoteStatus('${q._key}',this.value)" style="padding:4px 6px;border:1px solid var(--grayb);border-radius:6px;font-size:.76rem;">${QUOTE_STATUSES.map(s=>`<option${s===(q.status||'Draft')?' selected':''}>${s}</option>`).join('')}</select>${q.convertedWork?`<div style="font-size:.66rem;color:var(--g);">→ Work ${esc(q.convertedWork)}</div>`:''}</td>
+        <td style="white-space:nowrap;">
+          <button class="btn btn-sm btn-outline" onclick="printQuote('${q._key}')" title="View / print">🖨️</button>
+          <button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="waQuote('${q._key}')" title="WhatsApp">📱</button>
+          ${q.status!=='Converted'?`<button class="btn btn-sm btn-outline" onclick="openQuoteModal('${q._key}')" title="Edit">✏️</button>
+          <button class="btn btn-sm btn-success" onclick="convertQuoteToWork('${q._key}')" title="Convert to work">➕ Work</button>`:''}
+          ${canOwnVehicles()?`<button class="btn btn-sm" style="background:var(--r);color:#fff;" onclick="deleteQuote('${q._key}')" title="Delete">🗑️</button>`:''}
+        </td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+async function setQuoteStatus(key, status){
+  const {error} = await _sb.from('quotations').update({status, updated_at: Date.now()}).eq('id', key);
+  if(error){ toast('Error: '+error.message,'error'); return; }
+  await loadAllData(); toast('Status: '+status,'success');
+}
+async function deleteQuote(key){
+  const q = allQuotes.find(x=>x._key===key); if(!q || !canOwnVehicles()) return;
+  if(!confirm(`Delete quotation ${q.quoteNo}?`)) return;
+  const {error} = await _sb.from('quotations').delete().eq('id', key);
+  if(error){ toast('Error: '+error.message,'error'); return; }
+  auditLog('DELETE_QUOTATION', {quoteNo: q.quoteNo, ownerName: q.clientName, phone: q.clientPhone, amount: q.total});
+  await loadAllData(); chRenderLedger(); toast('Quotation deleted','success');
+}
+
+// ── Make / edit a quotation ──
+function openQuoteModal(key, phone, cid, name){
+  if(!_quoteTableOk){ toast('Quotations are not set up yet — run the vehicles/quotations SQL in Supabase once','error'); return; }
+  const q = key ? allQuotes.find(x=>x._key===key) : null;
+  if(key && !q) return;
+  _quoteEdit = {key: q ? q._key : null};
+  document.getElementById('qtTitle').textContent = q ? '📄 Quotation '+q.quoteNo : '📄 New Quotation';
+  document.getElementById('qt_name').value = q ? (q.clientName||'') : (name||'');
+  document.getElementById('qt_phone').value = q ? (q.clientPhone||'') : (phone||'');
+  document.getElementById('qt_cid').value = q ? (q.clientId||'') : (cid||'');
+  document.getElementById('qt_discount').value = q && Number(q.discount) ? q.discount : '';
+  document.getElementById('qt_notes').value = q ? (q.notes||'') : '';
+  document.getElementById('qt_rows').innerHTML = '';
+  const its = q ? quoteItems(q) : [];
+  if(its.length) its.forEach(r=>qtAddRow(r)); else qtAddRow();
+  qtRefreshVehicles();
+  qtTotals();
+  openModal('quoteModal');
+}
+function qtAddRow(r){
+  r = r || {};
+  const tr = document.createElement('div');
+  tr.className = 'qt-row';
+  tr.style.cssText = 'border:1.5px solid var(--grayb);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff;';
+  const num = (cls, ph, val) => `<input type="number" min="0" class="${cls}" placeholder="${ph}" value="${val!=null&&val!==''&&Number(val)!==0?esc(val):''}" oninput="qtRowCalc(this)" style="width:100%;padding:7px 8px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.82rem;text-align:right;"/>`;
+  tr.innerHTML = `
+    <div style="display:grid;grid-template-columns:1.1fr 1.2fr auto;gap:8px;align-items:start;">
+      <div><input type="text" class="qt-veh" list="qtVehList" placeholder="Vehicle no." value="${esc(r.vehicle||'')}" oninput="qtVehInput(this)" onchange="qtVehInput(this)" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;text-transform:uppercase;font-weight:700;"/></div>
+      <div><select class="qt-type" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;">${_qWorkTypeOptions(r.workType||'')}</select>
+        <input type="text" class="qt-desc" placeholder="Details (optional) e.g. State permit renewal" value="${esc(r.desc||'')}" style="width:100%;padding:6px 9px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.78rem;margin-top:4px;"/></div>
+      <button onclick="this.closest('.qt-row').remove();qtTotals()" title="Remove" style="width:30px;height:30px;border-radius:8px;background:#fee2e2;color:#be123c;border:none;cursor:pointer;">✕</button>
+    </div>
+    <div class="qt-sugg" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
+      <div><div style="font-size:.64rem;font-weight:800;color:var(--gray);text-transform:uppercase;">From (optional)</div><input type="date" class="qt-from" value="${esc(r.from||'')}" style="width:100%;padding:6px 8px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.8rem;"/></div>
+      <div><div style="font-size:.64rem;font-weight:800;color:var(--gray);text-transform:uppercase;">To (optional)</div><input type="date" class="qt-to" value="${esc(r.to||'')}" style="width:100%;padding:6px 8px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.8rem;"/></div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px;">
+      <div><div style="font-size:.64rem;font-weight:800;color:var(--gray);text-transform:uppercase;">Govt fees</div>${num('qt-govt','₹',r.govt)}</div>
+      <div><div style="font-size:.64rem;font-weight:800;color:var(--gray);text-transform:uppercase;">Fine</div>${num('qt-fine','₹',r.fine)}</div>
+      <div><div style="font-size:.64rem;font-weight:800;color:var(--gray);text-transform:uppercase;">Our fees</div>${num('qt-ours','₹',r.ours)}</div>
+      <div><div style="font-size:.64rem;font-weight:800;color:var(--p);text-transform:uppercase;">Total</div>${num('qt-total','₹',r.total||'')}</div>
+    </div>`;
+  document.getElementById('qt_rows').appendChild(tr);
+  qtRowCalc(tr.querySelector('.qt-govt'));
+  if(r.vehicle) qtVehInput(tr.querySelector('.qt-veh'), true);
+  return tr;
+}
+// Govt + Fine + Our fees → Total (Total can be typed directly when the price isn't split)
+function qtRowCalc(el){
+  const row = el.closest('.qt-row'); if(!row) return;
+  const g = c => parseFloat(row.querySelector('.'+c).value)||0;
+  const tot = row.querySelector('.qt-total');
+  const parts = g('qt-govt') + g('qt-fine') + g('qt-ours');
+  const split = ['qt-govt','qt-fine','qt-ours'].some(c=>row.querySelector('.'+c).value!=='');
+  if(split){ tot.value = parts ? Math.round(parts*100)/100 : ''; tot.readOnly = true; tot.style.background = '#f1f5f9'; tot.title = 'Govt + Fine + Our fees'; }
+  else { tot.readOnly = false; tot.style.background = '#fff'; tot.title = 'Type the total if the price is not split'; }
+  qtTotals();
+}
+function qtTotals(){
+  let sub = 0;
+  document.querySelectorAll('#qt_rows .qt-row').forEach(row=>{ sub += parseFloat(row.querySelector('.qt-total').value)||0; });
+  const disc = parseFloat(document.getElementById('qt_discount').value)||0;
+  document.getElementById('qt_totals').innerHTML = `Subtotal <strong>${inr(sub)}</strong>${disc?` · Discount −${inr(disc)}`:''} · <span style="font-size:1rem;">Total <strong style="color:var(--p);">${inr(Math.max(0, sub-disc))}</strong></span>`;
+  return {sub, disc, total: Math.max(0, Math.round((sub-disc)*100)/100)};
+}
+// the client's vehicles + what is expiring
+function qtRefreshVehicles(){
+  const p = normPhone(document.getElementById('qt_phone').value), cid = document.getElementById('qt_cid').value;
+  const dl = document.getElementById('qtVehList'), box = document.getElementById('qt_expiring');
+  const list = (p.length===10 || cid) && _vehTableOk ? clientVehicles(p, cid).filter(x=>x.tag!=='sold') : [];
+  dl.innerHTML = list.map(({v})=>`<option value="${esc(v.vehicleNo)}">${esc(v.ownerName||v.clientName||'')}</option>`).join('');
+  const soon = [];
+  list.forEach(({v})=>vehicleDocs(v.vehicleNo, v).forEach(x=>{ const n = _daysTo(x.date); if(n <= 60 && n >= -365) soon.push({v, x, n}); }));
+  soon.sort((a,b)=>a.n-b.n);
+  box.innerHTML = !soon.length ? (list.length ? '<span style="color:var(--gray);">Nothing expiring in the next 60 days for this client.</span>' : '') :
+    `<div style="font-weight:800;font-size:.78rem;margin-bottom:5px;">⏰ Expiring for this client — click to add</div>` +
+    soon.slice(0,40).map(({v,x,n},i)=>`<button type="button" class="btn btn-sm" style="background:${n<0?'#fee2e2':'#ffedd5'};color:${n<0?'#b91c1c':'#c2410c'};margin:0 5px 5px 0;" onclick="qtAddFromExpiry('${chJsq(v.vehicleNo)}','${x.type}','${x.date}')">+ ${esc(v.vehicleNo)} · ${esc(x.label.replace(/^\S+\s/,''))} ${n<0?'expired':'exp'} ${esc(isoToDmy(x.date))}</button>`).join('');
+}
+function _qtNextDay(iso){ const d = expDateObj(iso); d.setDate(d.getDate()+1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function qtAddFromExpiry(vno, type, date){
+  // reuse an empty row if there is one
+  let row = [...document.querySelectorAll('#qt_rows .qt-row')].find(r=>!r.querySelector('.qt-veh').value.trim() && !r.querySelector('.qt-type').value);
+  const desc = type==='PermitNational' ? 'National permit' : type==='Permit' ? 'State permit' : type==='PermitAuth' ? 'Permit authorisation' : '';
+  if(!row) row = qtAddRow();
+  row.querySelector('.qt-veh').value = vno;
+  row.querySelector('.qt-type').value = VEH_DOC_WORKTYPE[type] || '';
+  if(desc && !row.querySelector('.qt-desc').value) row.querySelector('.qt-desc').value = desc;
+  const from = row.querySelector('.qt-from'); if(!from.value) from.value = _qtNextDay(date);
+  qtVehInput(row.querySelector('.qt-veh'), true);
+  row.scrollIntoView({block:'nearest'});
+}
+// vehicle typed in a row → show its documents that are expiring as one-click picks
+function qtVehInput(el, quiet){
+  const row = el.closest('.qt-row'); const box = row.querySelector('.qt-sugg');
+  const v = normVeh(el.value);
+  if(v.length < 4 || !_vehTableOk){ box.innerHTML = ''; return; }
+  const docs = vehicleDocs(v).filter(x=>_daysTo(x.date) <= 90).sort((a,b)=>a.date<b.date?-1:1);
+  box.innerHTML = docs.map(x=>`<button type="button" class="btn btn-sm" style="background:#eef2ff;color:#3730a3;font-size:.7rem;padding:2px 8px;" onclick="qtPickDoc(this,'${x.type}','${x.date}')">${esc(x.label.replace(/^\S+\s/,''))} ${_daysTo(x.date)<0?'expired':'exp'} ${esc(isoToDmy(x.date))}</button>`).join('');
+  void quiet;
+}
+function qtPickDoc(btn, type, date){
+  const row = btn.closest('.qt-row');
+  row.querySelector('.qt-type').value = VEH_DOC_WORKTYPE[type] || '';
+  const from = row.querySelector('.qt-from'); from.value = _qtNextDay(date);
+  const desc = type==='PermitNational' ? 'National permit' : type==='Permit' ? 'State permit' : '';
+  if(desc && !row.querySelector('.qt-desc').value) row.querySelector('.qt-desc').value = desc;
+}
+function _qtReadRows(){
+  return [...document.querySelectorAll('#qt_rows .qt-row')].map(row=>{
+    const g = c => row.querySelector('.'+c).value;
+    const n = c => { const x = row.querySelector('.'+c).value; return x==='' ? '' : (parseFloat(x)||0); };
+    return {vehicle: normVeh(g('qt-veh')), workType: g('qt-type'), desc: g('qt-desc').trim(), from: g('qt-from'), to: g('qt-to'),
+      govt: n('qt-govt'), fine: n('qt-fine'), ours: n('qt-ours'), total: parseFloat(g('qt-total'))||0};
+  }).filter(r=>r.vehicle || r.workType || r.desc || r.total);
+}
+async function saveQuote(andPrint){
+  if(_quoteSaveBusy || !_quoteEdit) return;
+  const name = document.getElementById('qt_name').value.trim().toUpperCase();
+  const phone = normPhone(document.getElementById('qt_phone').value);
+  const rows = _qtReadRows();
+  if(!name){ toast('Enter the client name','error'); return; }
+  if(document.getElementById('qt_phone').value.trim() && phone.length!==10){ toast('Mobile must be 10 digits','error'); return; }
+  if(!rows.length){ toast('Add at least one work','error'); return; }
+  if(rows.some(r=>!r.workType && !r.desc)){ toast('Pick the work (or write details) for every row','error'); return; }
+  if(rows.some(r=>r.from && r.to && r.to < r.from)){ toast('"To" date is before "From" in a row','error'); return; }
+  const t = qtTotals();
+  const body = {client_name: name, client_phone: phone, client_id: document.getElementById('qt_cid').value || ((allWorks.find(w=>normPhone(w.phone)===phone && w.clientId)||{}).clientId||''),
+    items: JSON.stringify(rows), discount: t.disc, total: t.total, notes: document.getElementById('qt_notes').value.trim(), updated_at: Date.now()};
+  _quoteSaveBusy = true;
+  const btns = document.querySelectorAll('.qt-save'); btns.forEach(b=>b.disabled=true);
+  try {
+    let key = _quoteEdit.key;
+    if(key){
+      const {error} = await _sb.from('quotations').update(body).eq('id', key);
+      if(error) throw error;
+    } else {
+      const now = new Date(), year = now.getFullYear();
+      let saved = null;
+      for(let attempt = 0; attempt < 4 && !saved; attempt++){
+        const {data: last, error: le} = await _sb.from('quotations').select('seq').eq('year', year).order('seq',{ascending:false}).limit(1);
+        if(le) throw le;
+        const seq = (Number(last && last[0] && last[0].seq)||0) + 1;
+        const row = {...body, year, seq, quote_no: `QT-${year}-${String(seq).padStart(4,'0')}`, status: 'Draft', created_by: currentUser.name, created_at: Date.now(), date: now.toLocaleDateString('en-IN')};
+        const {data, error} = await _sb.from('quotations').insert(row).select('id').single();
+        if(error){ if(/duplicate|unique/i.test(error.message||'')) continue; throw error; }
+        saved = data;
+      }
+      if(!saved) throw new Error('could not get a quotation number — try again');
+      key = saved.id;
+      _quoteEdit.key = key;
+    }
+    await loadAllData();
+    const q = allQuotes.find(x=>x._key===key);
+    toast(`✅ Quotation ${q?q.quoteNo:''} saved`,'success');
+    closeModal('quoteModal');
+    chRenderLedger();
+    if(andPrint && q) printQuote(q._key);
+  } catch(e){ toast('Not saved: '+(e.message||e),'error'); }
+  finally { _quoteSaveBusy = false; btns.forEach(b=>b.disabled=false); }
+}
+
+// ── Print / PDF (opens its own window — allowed for everyone, like receipts) ──
+function printQuote(key){
+  const q = allQuotes.find(x=>x._key===key); if(!q) return;
+  const its = quoteItems(q);
+  const has = k => its.some(r=>r[k]!=='' && r[k]!=null && Number(r[k])!==0);
+  const showSplit = has('govt') || has('fine') || has('ours');
+  const showPeriod = its.some(r=>r.from || r.to);
+  const sub = its.reduce((s,r)=>s+quoteRowTotal(r),0), disc = Number(q.discount)||0;
+  const cell = v => v!=='' && v!=null && Number(v) ? inr(Number(v)) : '—';
+  const h = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${h(q.quoteNo)} — ${h(q.clientName)}</title>
+  <style>body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:28px;font-size:13px}h1{margin:0;font-size:22px;color:#0f1f3a}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f1f3a;padding-bottom:10px;margin-bottom:14px}
+  .tag{font-size:18px;font-weight:800;letter-spacing:3px;color:#0f1f3a}table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;vertical-align:top}th{background:#f1f5f9;font-size:12px}
+  td.n,th.n{text-align:right;white-space:nowrap}.tot td{font-weight:800}.muted{color:#64748b;font-size:12px}
+  .btn{margin-top:18px;padding:9px 18px;background:#0f1f3a;color:#fff;border:none;border-radius:6px;font-size:14px;cursor:pointer}
+  @media print{.btn{display:none}body{margin:12mm}}</style></head><body>
+  <div class="top"><div><h1>${h(QUOTE_FIRM.name)}</h1><div class="muted">📞 ${h(QUOTE_FIRM.phone)}</div></div>
+    <div style="text-align:right"><div class="tag">QUOTATION</div><div><strong>${h(q.quoteNo)}</strong></div><div class="muted">Date: ${h(fmtDate(q.date||''))}</div></div></div>
+  <div><strong>To:</strong> ${h(q.clientName)}${q.clientPhone?' · '+h(q.clientPhone):''}${q.clientId?' <span class="muted">('+h(q.clientId)+')</span>':''}</div>
+  <table><thead><tr><th>#</th><th>Vehicle</th><th>Work</th>${showPeriod?'<th>Period</th>':''}${showSplit?'<th class="n">Govt fees</th><th class="n">Fine</th><th class="n">Our fees</th>':''}<th class="n">Amount</th></tr></thead><tbody>
+  ${its.map((r,i)=>`<tr><td>${i+1}</td><td><strong>${h(r.vehicle||'—')}</strong></td><td>${h(wtLabelPlain(r.workType)||'')}${r.desc?`<div class="muted">${h(r.desc)}</div>`:''}</td>
+    ${showPeriod?`<td style="white-space:nowrap">${r.from?h(isoToDmy(r.from)):''}${r.from||r.to?' – ':''}${r.to?h(isoToDmy(r.to)):''}</td>`:''}
+    ${showSplit?`<td class="n">${cell(r.govt)}</td><td class="n">${cell(r.fine)}</td><td class="n">${cell(r.ours)}</td>`:''}
+    <td class="n"><strong>${inr(quoteRowTotal(r))}</strong></td></tr>`).join('')}
+  </tbody><tfoot>
+    ${disc?`<tr><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Subtotal</td><td class="n">${inr(sub)}</td></tr>
+    <tr><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Discount</td><td class="n">− ${inr(disc)}</td></tr>`:''}
+    <tr class="tot"><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Total</td><td class="n">${inr(Number(q.total)||Math.max(0,sub-disc))}</td></tr>
+  </tfoot></table>
+  ${q.notes?`<div style="margin-top:12px"><strong>Notes:</strong> ${h(q.notes).replace(/\n/g,'<br>')}</div>`:''}
+  <div class="muted" style="margin-top:22px">This is a quotation, not a bill. Government fees and fines are as per current rates and may change.</div>
+  <button class="btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
+  </body></html>`;
+  const win = window.open('', '_blank');
+  if(!win){ toast('Allow pop-ups to open the quotation','warn'); return; }
+  win.document.open(); win.document.write(html); win.document.close();
+}
+function waQuote(key){
+  const q = allQuotes.find(x=>x._key===key); if(!q) return;
+  const ph = normPhone(q.clientPhone); if(!ph){ toast('No mobile on this quotation','warn'); return; }
+  const its = quoteItems(q);
+  const msg = `📄 *${QUOTE_FIRM.name} — Quotation ${q.quoteNo}*\nDate: ${fmtDate(q.date||'')}\n\nDear ${q.clientName},\n\n${its.map((r,i)=>`${i+1}. ${r.vehicle||''} — ${wtLabelPlain(r.workType)||''}${r.desc?' ('+r.desc+')':''}${r.from||r.to?` [${r.from?isoToDmy(r.from):''}${r.from||r.to?' – ':''}${r.to?isoToDmy(r.to):''}]`:''}: ${inr(quoteRowTotal(r))}`).join('\n')}${Number(q.discount)?`\nDiscount: − ${inr(Number(q.discount))}`:''}\n\n*Total: ${inr(Number(q.total)||0)}*\n\n📞 ${QUOTE_FIRM.phone}`;
+  window.open('https://wa.me/91'+ph+'?text='+encodeURIComponent(msg), '_blank');
+  if((q.status||'Draft')==='Draft') setQuoteStatus(q._key, 'Sent');
+}
+
+// ── Convert to work: New Work is filled from the quotation; it is marked Converted when that work is saved ──
+function convertQuoteToWork(key){
+  const q = allQuotes.find(x=>x._key===key); if(!q) return;
+  const its = quoteItems(q).filter(r=>r.workType);
+  if(!its.length){ toast('This quotation has no work types to convert','warn'); return; }
+  showPage('newWork');
+  setTimeout(()=>{
+    resetVWRows();
+    const set = (id,val)=>{ const el = document.getElementById(id); if(el) el.value = val||''; };
+    set('w_name', q.clientName); set('w_phone', normPhone(q.clientPhone)); set('w_clientName', '');
+    its.forEach((r,i)=>{
+      if(i>0) addVWRow();
+      const rows = document.querySelectorAll('#vehicleWorkList .vw-row');
+      const row = rows[rows.length-1];
+      const vi = row.querySelector('.vehicle-input'); vi.value = r.vehicle||'';
+      const hid = row.querySelector('.wtype-sel'), srch = row.querySelector('.wtype-search');
+      hid.value = r.workType; if(srch) srch.value = (EW_WORK_TYPES.find(t=>t.val===r.workType)||{}).label || r.workType;
+      try { vwTypeChange(hid, r.workType); } catch(e){}
+      const fine = Number(r.fine)||0, tot = quoteRowTotal(r);
+      row.querySelector('.wtype-fee').value = Math.max(0, tot - fine) || '';
+      row.querySelector('.wtype-penalty').value = fine || '';
+    });
+    // quotation discount → taken off the fees, last row first
+    let disc = Number(q.discount)||0;
+    [...document.querySelectorAll('#vehicleWorkList .vw-row')].reverse().forEach(row=>{
+      if(disc<=0) return; const f = row.querySelector('.wtype-fee'); const cur = parseFloat(f.value)||0;
+      const cut = Math.min(cur, disc); if(cut>0){ f.value = Math.round((cur-cut)*100)/100 || ''; disc -= cut; }
+    });
+    calcTotalWorkValue();
+    _pendingQuoteConvert = q._key;
+    toast(`📄 New Work filled from ${q.quoteNo} — check it and save. The quotation is marked Converted when the work is saved.`,'success');
+  }, 80);
+}
+async function quoteAfterWorkSave(workNum){
+  const key = _pendingQuoteConvert; _pendingQuoteConvert = null;
+  if(!key) return;
+  const {error} = await _sb.from('quotations').update({status:'Converted', converted_work: '#'+workNum, updated_at: Date.now()}).eq('id', key);
+  if(error) console.warn('quotation convert', error);
+}
+
 // ── Edit Work VW row helpers ──
 const EW_WORK_TYPES = [
   {val:'NewRegistration',label:'🆕 New Registration'},{val:'TempRegistration',label:'📋 Temp Registration'},
@@ -10796,7 +11838,7 @@ const EW_WORK_TYPES = [
   {val:'RCNOC',label:'📤 RC NOC'},{val:'Permit',label:'🗺️ Permit'},
   {val:'TradeCertificate',label:'🏷️ Trade Certificate'},{val:'Challan',label:'⚖️ Challan'},
   {val:'Insurance',label:'🛡️ Insurance'},{val:'RoadTax',label:'🛣️ Road Tax'},
-  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},
+  {val:'PUC',label:'🌿 PUC'},{val:'HSRP',label:'🔖 HSRP'},{val:'VLTD',label:'📡 VLTD'},{val:'Calibration',label:'📏 Calibration'},{val:'Explosive',label:'🧨 Explosive'},
   {val:'DrivingLicense',label:'🪪 Driving License'},{val:'Others',label:'📦 Others'},{val:'DCRB',label:'📃 DCRB'},{val:'VIPNumber',label:'⭐ VIP Number'}
 ];
 
@@ -11088,7 +12130,8 @@ const EXPIRY_FIELD_KEYS = [
   ['permit-expiry-national','permitExpiryNational'],['permit-expiry-auth','permitExpiryAuth'],
   ['dl-licno','dlLicNo'],['dl-expiry','dlExpiry'],
   ['puc-expiry','pucExpiry'],['roadtax-expiry','roadTaxExpiry'],
-  ['vltd-imei','vltdImei'],['vltd-expiry','vltdExpiry']
+  ['vltd-imei','vltdImei'],['vltd-expiry','vltdExpiry'],
+  ['calibration-expiry','calibrationExpiry'],['explosive-licno','explosiveLicNo'],['explosive-expiry','explosiveExpiry']
 ];
 // Reads only the fields that exist on screen for this prefix
 function readExpiryFields(prefix) {
@@ -11117,6 +12160,8 @@ function expiryFieldsHtml(prefix, types, w, saved, lockFilled) {
   const needsPUC       = types.includes('PUC');
   const needsRoadTax   = types.includes('RoadTax');
   const needsVLTD      = types.includes('VLTD');
+  const needsCalib     = types.includes('Calibration');
+  const needsExplosive = types.includes('Explosive');
 
   let permitType = '';
   try { permitType = JSON.parse(w.workExtras||'{}').permitType || ''; } catch(e){}
@@ -11183,6 +12228,21 @@ function expiryFieldsHtml(prefix, types, w, saved, lockFilled) {
       <div style="font-weight:800;font-size:.88rem;color:#5b21b6;margin-bottom:10px;">📡 VLTD Device</div>
       ${lbl('Device / IMEI No.')}${inp('vltd-imei','IMEI or device number','vltdImei')}
       ${lbl('Validity / Renewal Date')}${dateInp('vltd-expiry','VLTD validity','vltdExpiry')}
+    </div>`;
+  }
+
+  if(needsCalib) {
+    html += `<div style="background:#ecfeff;border:1.5px solid #a5f3fc;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
+      <div style="font-weight:800;font-size:.88rem;color:#155e75;margin-bottom:10px;">📏 Calibration Certificate</div>
+      ${lbl('Calibration Valid Up To')}${dateInp('calibration-expiry','Calibration Expiry Date','calibrationExpiry')}
+    </div>`;
+  }
+
+  if(needsExplosive) {
+    html += `<div style="background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
+      <div style="font-weight:800;font-size:.88rem;color:#b91c1c;margin-bottom:10px;">🧨 Explosive Licence (PESO)</div>
+      ${lbl('Licence No.')}${inp('explosive-licno','Licence number','explosiveLicNo')}
+      ${lbl('Valid Up To')}${dateInp('explosive-expiry','Explosive Licence Expiry','explosiveExpiry')}
     </div>`;
   }
 
@@ -11435,7 +12495,7 @@ function ledgerPayGroupKey(l){
   let meta = {}; const raw = l.receiptUrls||'';
   if(raw.includes('payment_')) { try{ meta = JSON.parse(raw)||{}; }catch(e){} }
   // only payments received through Dues by Client → "Receive" are joined; every other payment stays its own line
-  const key = (meta.payment_group && meta.payment_via==='dues') ? 'G:'+meta.payment_group : '';
+  const key = meta.payment_group ? 'G:'+meta.payment_group : '';   // one payment typed once = one line, from any page
   _payGroupCache.set(l, {src: l.receiptUrls, ref: l.workRef, key});
   return key;
 }
@@ -14423,7 +15483,7 @@ async function renderAccessLog(){
   const actionLabels = {
     DELETE_WORK:'🗑️ Work Deleted', REJECT_WORK:'🚫 Work Rejected (removed)', EDIT_WORK:'✏️ Work Edited',
     DELETE_PAYMENT:'🗑️ Payment Deleted', DELETE_RTO:'🗑️ RTO Spend Deleted', EDIT_RTO:'✏️ RTO Spend Edited',
-    CREATOR_DELETE_LEDGER:'🗑️ Ledger Entry Deleted', DELETE_MANUAL_DUE:'🗑️ Manual Due / Excess Deleted', EDIT_STAFF_ROLE:'👤 Staff Role Changed',
+    CREATOR_DELETE_LEDGER:'🗑️ Ledger Entry Deleted', DELETE_MANUAL_DUE:'🗑️ Manual Due / Excess Deleted', EDIT_STAFF_ROLE:'👤 Staff Role Changed', VEHICLE_MOVED:'🚗 Vehicle Moved to Another Client', DELETE_VEHICLE:'🗑️ Vehicle Removed from List', DELETE_QUOTATION:'🗑️ Quotation Deleted',
     RECALC_PAID:'🔄 Paid Amount Recalculated', WRITE_OFF:'✂️ Write-off Given', EXCEL_IMPORT:'📤 Excel Import', EXCEL_IMPORT_UNDO:'↩️ Excel Import Undone'
   };
   const isDel = a => a.startsWith('DELETE') || a==='REJECT_WORK' || a==='CREATOR_DELETE_LEDGER' || a==='EXCEL_IMPORT_UNDO';
@@ -15250,7 +16310,7 @@ const wtLabels={
   'RCNOC':'📤 RC NOC','Permit':'🗺️ Permit',
   'TradeCertificate':'🏷️ Trade Certificate','Challan':'⚖️ Challan',
   'Insurance':'🛡️ Insurance','RoadTax':'🛣️ Road Tax',
-  'PUC':'🌿 PUC','HSRP':'🔖 HSRP','VLTD':'📡 VLTD',
+  'PUC':'🌿 PUC','HSRP':'🔖 HSRP','VLTD':'📡 VLTD','Calibration':'📏 Calibration','Explosive':'🧨 Explosive','VehicleRecord':'🚗 Vehicle',
   'DrivingLicense':'🪪 Driving License','Others':'📦 Others','DCRB':'📃 DCRB','VIPNumber':'⭐ VIP Number',
   // Legacy aliases kept for backwards compat
   'Registration':'📝 Registration','Challan-Online':'📄 Challan (Online)','Challan-Court':'⚖️ Challan (Court)',
@@ -15263,7 +16323,7 @@ const wtClasses={
   'RCSurrender':'bgr','RCCancel':'bgr','Hypothecation':'bp','Fitness':'bg',
   'Alteration':'bo','Conversion':'bo','RCNOC':'by','Permit':'by',
   'TradeCertificate':'by','Challan':'bo','Insurance':'bb','RoadTax':'bb',
-  'PUC':'bg','HSRP':'bb','VLTD':'bp','DrivingLicense':'bp','Others':'bgr','DCRB':'bp','VIPNumber':'bo',
+  'PUC':'bg','HSRP':'bb','VLTD':'bp','Calibration':'bb','Explosive':'bo','DrivingLicense':'bp','Others':'bgr','DCRB':'bp','VIPNumber':'bo',
   'Registration':'bb','Challan-Online':'bo','Challan-Court':'bo',
   'Permit-AllIndia':'by','Permit-State':'by','RoadTax-OTT':'bb','RoadTax-Quarterly':'bb'
 };
@@ -15287,6 +16347,7 @@ function fmtExtras(r, sep='<br>') {
   a('Tax Type', r.roadTaxType); a('Tax Position', r.roadTaxPosition); a('Tax District', r.roadTaxDistrict);
   // Permit
   a('Permit Type', r.permitType); a('Permit Sub', r.permitNationalSub); a('Permit Cat', r.permitNewCat);
+  a('VLTD Type', r.vltdType==='Paper'?'Paper generation':r.vltdType);
   // Hypothecation
   a('Hyp Type', r.hypType);
   // Fitness
@@ -15321,6 +16382,7 @@ function fmtExtrasShort(r) {
   if(r.challanType) p.push(r.challanType);
   if(r.hypType) p.push(r.hypType);
   if(r.permitType) p.push(r.permitType); if(r.permitNationalSub) p.push(r.permitNationalSub); if(r.permitNewCat) p.push(r.permitNewCat);
+  if(r.vltdType) p.push(r.vltdType==='Paper'?'Paper generation':r.vltdType);
   if(r.fitnessType) p.push(r.fitnessType);
   if(r.conversionType) p.push(r.conversionType);
   if(r.roadTaxType) p.push(r.roadTaxType);
@@ -15630,7 +16692,7 @@ const wtPlainLabels={
   'Hypothecation':'Hypothecation','Fitness':'Fitness','Alteration':'Alteration',
   'Conversion':'Conversion','RCNOC':'RC NOC','Permit':'Permit',
   'TradeCertificate':'Trade Certificate','Challan':'Challan',
-  'Insurance':'Insurance','RoadTax':'Road Tax','PUC':'PUC','HSRP':'HSRP','VLTD':'VLTD',
+  'Insurance':'Insurance','RoadTax':'Road Tax','PUC':'PUC','HSRP':'HSRP','VLTD':'VLTD','Calibration':'Calibration','Explosive':'Explosive',
   'DrivingLicense':'Driving License','Others':'Others','DCRB':'DCRB','VIPNumber':'VIP Number',
   'Registration':'Registration','Challan-Online':'Challan (Online)','Challan-Court':'Challan (Court)',
   'Permit-AllIndia':'Permit (All India)','Permit-State':'Permit (State)',
