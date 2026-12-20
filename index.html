@@ -11526,6 +11526,8 @@ const QUOTE_FIRM = {name: 'Nandan Legal Services', phone: '94505 56304'};
 const QUOTE_STATUSES = ['Draft','Sent','Accepted','Converted','Cancelled'];
 let _quoteEdit = null, _quoteSaveBusy = false, _pendingQuoteConvert = null;
 
+// "21/12/2026, 1:05 am" (DD/MM)
+function qtWhen(ts){ const n = Number(ts)||0; if(!n) return ''; return new Date(n).toLocaleString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'numeric',minute:'2-digit'}); }
 function quoteItems(q){ try{ const a = JSON.parse(q.items||'[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
 function quoteRowTotal(r){
   const parts = ['govt','fine','ours'].map(k=>Number(r[k])||0);
@@ -11552,10 +11554,10 @@ function chQuotesHTML(phone, cid, name){
   return head + `<div class="ox"><table class="wt"><thead><tr><th>No.</th><th>Date</th><th>Vehicles / work</th><th style="text-align:right;">Total</th><th>Status</th><th></th></tr></thead><tbody>
     ${list.map(q=>{
       const its = quoteItems(q);
-      const what = its.slice(0,3).map(r=>`${esc(r.vehicle||'')} ${esc(wtLabelPlain(r.workType)||r.workType||'')}`).join(', ') + (its.length>3?` +${its.length-3} more`:'');
+      const what = its.slice(0,3).map(r=>`${esc(r.vehicle||'')} ${esc(wtLabelPlain(r.workType)||r.workType||'')}${r.exp?` <span style="color:#b45309;">(exp ${esc(isoToDmy(r.exp))})</span>`:''}`).join(', ') + (its.length>3?` +${its.length-3} more`:'');
       return `<tr>
         <td style="font-family:var(--font-num);font-weight:800;white-space:nowrap;">${esc(q.quoteNo)}</td>
-        <td style="white-space:nowrap;">${esc(fmtDate(q.date||''))}</td>
+        <td style="white-space:nowrap;font-size:.78rem;">${esc(qtWhen(q.createdAt)||fmtDate(q.date||''))}${q.createdBy?`<div style="font-size:.68rem;color:var(--gray);">by ${esc(q.createdBy)}</div>`:''}${Number(q.updatedAt)>Number(q.createdAt)+60000?`<div style="font-size:.66rem;color:var(--gray);">updated ${esc(qtWhen(q.updatedAt))}</div>`:''}</td>
         <td style="font-size:.78rem;">${what||'—'}${q.notes?`<div style="font-size:.7rem;color:var(--gray);margin-top:2px;" title="${esc(q.notes)}">📝 ${esc(q.notes.length>70?q.notes.slice(0,70)+'…':q.notes)}</div>`:''}</td>
         <td style="text-align:right;font-family:var(--font-num);font-weight:800;">${inr(Number(q.total)||0)}</td>
         <td><select onchange="setQuoteStatus('${q._key}',this.value)" style="padding:4px 6px;border:1px solid var(--grayb);border-radius:6px;font-size:.76rem;">${QUOTE_STATUSES.map(s=>`<option${s===(q.status||'Draft')?' selected':''}>${s}</option>`).join('')}</select>${q.convertedWork?`<div style="font-size:.66rem;color:var(--g);">→ Work ${esc(q.convertedWork)}</div>`:''}</td>
@@ -11610,12 +11612,13 @@ function qtAddRow(r){
   tr.innerHTML = `
     <div style="display:grid;grid-template-columns:1.1fr 1.2fr auto;gap:8px;align-items:start;">
       <div><input type="text" class="qt-veh" list="qtVehList" placeholder="Vehicle no." value="${esc(r.vehicle||'')}" oninput="qtVehInput(this)" onchange="qtVehInput(this)" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;text-transform:uppercase;font-weight:700;"/></div>
-      <div><select class="qt-type" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;">${_qWorkTypeOptions(r.workType||'')}</select>
+      <div><select class="qt-type" onchange="qtAutoExpiry(this.closest('.qt-row'))" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;">${_qWorkTypeOptions(r.workType||'')}</select>
         <input type="text" class="qt-desc" placeholder="Details (optional) e.g. State permit renewal" value="${esc(r.desc||'')}" style="width:100%;padding:6px 9px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.78rem;margin-top:4px;"/></div>
       <button onclick="this.closest('.qt-row').remove();qtTotals()" title="Remove" style="width:30px;height:30px;border-radius:8px;background:#fee2e2;color:#be123c;border:none;cursor:pointer;">✕</button>
     </div>
     <div class="qt-sugg" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:6px;">
+      <div><div style="font-size:.64rem;font-weight:800;color:#b45309;text-transform:uppercase;">Expires on</div><input type="date" class="qt-exp" value="${esc(r.exp||'')}" style="width:100%;padding:6px 8px;border:1.5px solid #fed7aa;border-radius:8px;font-size:.8rem;background:#fffbeb;"/></div>
       <div><div style="font-size:.64rem;font-weight:800;color:var(--gray);text-transform:uppercase;">From (optional)</div><input type="date" class="qt-from" value="${esc(r.from||'')}" style="width:100%;padding:6px 8px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.8rem;"/></div>
       <div><div style="font-size:.64rem;font-weight:800;color:var(--gray);text-transform:uppercase;">To (optional)</div><input type="date" class="qt-to" value="${esc(r.to||'')}" style="width:100%;padding:6px 8px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.8rem;"/></div>
     </div>
@@ -11671,6 +11674,7 @@ function qtAddFromExpiry(vno, type, date){
   row.querySelector('.qt-type').value = VEH_DOC_WORKTYPE[type] || '';
   if(desc && !row.querySelector('.qt-desc').value) row.querySelector('.qt-desc').value = desc;
   const from = row.querySelector('.qt-from'); if(!from.value) from.value = _qtNextDay(date);
+  row.querySelector('.qt-exp').value = date;
   qtVehInput(row.querySelector('.qt-veh'), true);
   row.scrollIntoView({block:'nearest'});
 }
@@ -11682,11 +11686,24 @@ function qtVehInput(el, quiet){
   const docs = vehicleDocs(v).filter(x=>_daysTo(x.date) <= 90).sort((a,b)=>a.date<b.date?-1:1);
   box.innerHTML = docs.map(x=>`<button type="button" class="btn btn-sm" style="background:#eef2ff;color:#3730a3;font-size:.7rem;padding:2px 8px;" onclick="qtPickDoc(this,'${x.type}','${x.date}')">${esc(x.label.replace(/^\S+\s/,''))} ${_daysTo(x.date)<0?'expired':'exp'} ${esc(isoToDmy(x.date))}</button>`).join('');
   void quiet;
+  qtAutoExpiry(row);
+}
+// Fill "Expires on" from the vehicle's records for the chosen work (only if empty)
+function qtAutoExpiry(row){
+  if(!row || !_vehTableOk) return;
+  const exp = row.querySelector('.qt-exp'); if(!exp || exp.value) return;
+  const v = normVeh(row.querySelector('.qt-veh').value), wt = row.querySelector('.qt-type').value;
+  if(v.length < 4 || !wt) return;
+  const desc = (row.querySelector('.qt-desc').value||'').toLowerCase();
+  let docs = vehicleDocs(v).filter(x=>VEH_DOC_WORKTYPE[x.type]===wt);
+  if(wt==='Permit' && docs.length>1){ const want = /national|all.?india/.test(desc) ? 'PermitNational' : /auth/.test(desc) ? 'PermitAuth' : /state/.test(desc) ? 'Permit' : ''; if(want) docs = docs.filter(x=>x.type===want).concat(docs.filter(x=>x.type!==want)); else docs.sort((a,b)=>a.date<b.date?-1:1); }
+  if(docs[0]) exp.value = docs[0].date;
 }
 function qtPickDoc(btn, type, date){
   const row = btn.closest('.qt-row');
   row.querySelector('.qt-type').value = VEH_DOC_WORKTYPE[type] || '';
   const from = row.querySelector('.qt-from'); from.value = _qtNextDay(date);
+  row.querySelector('.qt-exp').value = date;
   const desc = type==='PermitNational' ? 'National permit' : type==='Permit' ? 'State permit' : '';
   if(desc && !row.querySelector('.qt-desc').value) row.querySelector('.qt-desc').value = desc;
 }
@@ -11694,7 +11711,7 @@ function _qtReadRows(){
   return [...document.querySelectorAll('#qt_rows .qt-row')].map(row=>{
     const g = c => row.querySelector('.'+c).value;
     const n = c => { const x = row.querySelector('.'+c).value; return x==='' ? '' : (parseFloat(x)||0); };
-    return {vehicle: normVeh(g('qt-veh')), workType: g('qt-type'), desc: g('qt-desc').trim(), from: g('qt-from'), to: g('qt-to'),
+    return {vehicle: normVeh(g('qt-veh')), workType: g('qt-type'), desc: g('qt-desc').trim(), exp: g('qt-exp'), from: g('qt-from'), to: g('qt-to'),
       govt: n('qt-govt'), fine: n('qt-fine'), ours: n('qt-ours'), total: parseFloat(g('qt-total'))||0};
   }).filter(r=>r.vehicle || r.workType || r.desc || r.total);
 }
@@ -11751,6 +11768,7 @@ function printQuote(key){
   const has = k => its.some(r=>r[k]!=='' && r[k]!=null && Number(r[k])!==0);
   const showSplit = has('govt') || has('fine') || has('ours');
   const showPeriod = its.some(r=>r.from || r.to);
+  const showExp = its.some(r=>r.exp);
   const sub = its.reduce((s,r)=>s+quoteRowTotal(r),0), disc = Number(q.discount)||0;
   const cell = v => v!=='' && v!=null && Number(v) ? inr(Number(v)) : '—';
   const h = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -11763,17 +11781,18 @@ function printQuote(key){
   .btn{margin-top:18px;padding:9px 18px;background:#0f1f3a;color:#fff;border:none;border-radius:6px;font-size:14px;cursor:pointer}
   @media print{.btn{display:none}body{margin:12mm}}</style></head><body>
   <div class="top"><div><h1>${h(QUOTE_FIRM.name)}</h1><div class="muted">📞 ${h(QUOTE_FIRM.phone)}</div></div>
-    <div style="text-align:right"><div class="tag">QUOTATION</div><div><strong>${h(q.quoteNo)}</strong></div><div class="muted">Date: ${h(fmtDate(q.date||''))}</div></div></div>
+    <div style="text-align:right"><div class="tag">QUOTATION</div><div><strong>${h(q.quoteNo)}</strong></div><div class="muted">Date: ${h(qtWhen(q.createdAt)||fmtDate(q.date||''))}</div></div></div>
   <div><strong>To:</strong> ${h(q.clientName)}${q.clientPhone?' · '+h(q.clientPhone):''}${q.clientId?' <span class="muted">('+h(q.clientId)+')</span>':''}</div>
-  <table><thead><tr><th>#</th><th>Vehicle</th><th>Work</th>${showPeriod?'<th>Period</th>':''}${showSplit?'<th class="n">Govt fees</th><th class="n">Fine</th><th class="n">Our fees</th>':''}<th class="n">Amount</th></tr></thead><tbody>
+  <table><thead><tr><th>#</th><th>Vehicle</th><th>Work</th>${showExp?'<th>Expires on</th>':''}${showPeriod?'<th>Period</th>':''}${showSplit?'<th class="n">Govt fees</th><th class="n">Fine</th><th class="n">Our fees</th>':''}<th class="n">Amount</th></tr></thead><tbody>
   ${its.map((r,i)=>`<tr><td>${i+1}</td><td><strong>${h(r.vehicle||'—')}</strong></td><td>${h(wtLabelPlain(r.workType)||'')}${r.desc?`<div class="muted">${h(r.desc)}</div>`:''}</td>
+    ${showExp?`<td style="white-space:nowrap">${r.exp?h(isoToDmy(r.exp)):''}</td>`:''}
     ${showPeriod?`<td style="white-space:nowrap">${r.from?h(isoToDmy(r.from)):''}${r.from||r.to?' – ':''}${r.to?h(isoToDmy(r.to)):''}</td>`:''}
     ${showSplit?`<td class="n">${cell(r.govt)}</td><td class="n">${cell(r.fine)}</td><td class="n">${cell(r.ours)}</td>`:''}
     <td class="n"><strong>${inr(quoteRowTotal(r))}</strong></td></tr>`).join('')}
   </tbody><tfoot>
-    ${disc?`<tr><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Subtotal</td><td class="n">${inr(sub)}</td></tr>
-    <tr><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Discount</td><td class="n">− ${inr(disc)}</td></tr>`:''}
-    <tr class="tot"><td colspan="${3+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Total</td><td class="n">${inr(Number(q.total)||Math.max(0,sub-disc))}</td></tr>
+    ${disc?`<tr><td colspan="${3+(showExp?1:0)+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Subtotal</td><td class="n">${inr(sub)}</td></tr>
+    <tr><td colspan="${3+(showExp?1:0)+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Discount</td><td class="n">− ${inr(disc)}</td></tr>`:''}
+    <tr class="tot"><td colspan="${3+(showExp?1:0)+(showPeriod?1:0)+(showSplit?3:0)}" class="n">Total</td><td class="n">${inr(Number(q.total)||Math.max(0,sub-disc))}</td></tr>
   </tfoot></table>
   ${q.notes?`<div style="margin-top:14px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc"><strong>Remarks:</strong><br>${h(q.notes).replace(/\n/g,'<br>')}</div>`:''}
   <div class="muted" style="margin-top:22px">This is a quotation, not a bill. Government fees and fines are as per current rates and may change.</div>
@@ -11787,7 +11806,7 @@ function waQuote(key){
   const q = allQuotes.find(x=>x._key===key); if(!q) return;
   const ph = normPhone(q.clientPhone); if(!ph){ toast('No mobile on this quotation','warn'); return; }
   const its = quoteItems(q);
-  const msg = `📄 *${QUOTE_FIRM.name} — Quotation ${q.quoteNo}*\nDate: ${fmtDate(q.date||'')}\n\nDear ${q.clientName},\n\n${its.map((r,i)=>`${i+1}. ${r.vehicle||''} — ${wtLabelPlain(r.workType)||''}${r.desc?' ('+r.desc+')':''}${r.from||r.to?` [${r.from?isoToDmy(r.from):''}${r.from||r.to?' – ':''}${r.to?isoToDmy(r.to):''}]`:''}: ${inr(quoteRowTotal(r))}`).join('\n')}${Number(q.discount)?`\nDiscount: − ${inr(Number(q.discount))}`:''}\n\n*Total: ${inr(Number(q.total)||0)}*${q.notes?'\n\n📝 '+q.notes:''}\n\n📞 ${QUOTE_FIRM.phone}`;
+  const msg = `📄 *${QUOTE_FIRM.name} — Quotation ${q.quoteNo}*\nDate: ${qtWhen(q.createdAt)||fmtDate(q.date||'')}\n\nDear ${q.clientName},\n\n${its.map((r,i)=>`${i+1}. ${r.vehicle||''} — ${wtLabelPlain(r.workType)||''}${r.desc?' ('+r.desc+')':''}${r.exp?' — expires '+isoToDmy(r.exp):''}${r.from||r.to?` [${r.from?isoToDmy(r.from):''}${r.from||r.to?' – ':''}${r.to?isoToDmy(r.to):''}]`:''}: ${inr(quoteRowTotal(r))}`).join('\n')}${Number(q.discount)?`\nDiscount: − ${inr(Number(q.discount))}`:''}\n\n*Total: ${inr(Number(q.total)||0)}*${q.notes?'\n\n📝 '+q.notes:''}\n\n📞 ${QUOTE_FIRM.phone}`;
   window.open('https://wa.me/91'+ph+'?text='+encodeURIComponent(msg), '_blank');
   if((q.status||'Draft')==='Draft') setQuoteStatus(q._key, 'Sent');
 }
