@@ -4508,7 +4508,7 @@ async function _loadAllDataNow() {
       }
     }
   } catch(e){ console.warn('role sync', e); }
-  allLedger = lData.map(camelRow);
+  allLedger = ledgerFillExtra(lData.map(camelRow));
   // ---- Self-heal cached total_paid against the ledger (source of truth) ----
   // total_paid is a cached running total that can drift (e.g. legacy add/delete cycles).
   // A work's real paid can be at most max(Σ its ledger credits, its work value):
@@ -15305,6 +15305,33 @@ function salaryStaffChange() {
 }
 function salNetHint(){}
 
+// ── Ledger insert that survives missing columns ──
+// Some installs' ledger table has no mode / base_salary / advance_deduction / absent_deduction / salary_note
+// columns ("Could not find the 'mode' column of 'ledger' in the schema cache"). Any such field is kept inside
+// receipt_urls (as extra) instead, and read back from there when the data loads.
+async function ledgerInsertSafe(row){
+  let r = {...row}, extra = {};
+  for(let i=0;i<12;i++){
+    const res = await _sb.from('ledger').insert(r).select();
+    const m = res.error && /Could not find the '([^']+)' column/i.exec(res.error.message||'');
+    if(!m || !(m[1] in r) || m[1]==='receipt_urls') return res;
+    extra[m[1]] = r[m[1]]; delete r[m[1]];
+    let meta = {}; try{ meta = JSON.parse(r.receipt_urls||'{}')||{}; }catch(e){}
+    if(typeof meta!=='object' || Array.isArray(meta)) meta = {};
+    meta.extra = {...(meta.extra||{}), ...extra};
+    r.receipt_urls = JSON.stringify(meta);
+  }
+  return {data:null, error:{message:'Could not save — too many missing ledger columns'}};
+}
+function ledgerFillExtra(rows){
+  rows.forEach(l=>{
+    const raw = l.receiptUrls; if(!raw || typeof raw!=='string' || raw.indexOf('"extra"')<0) return;
+    try{ const ex = (JSON.parse(raw)||{}).extra; if(!ex) return;
+      Object.keys(ex).forEach(k=>{ const ck = k.replace(/_([a-z])/g,(_,c)=>c.toUpperCase()); if(l[ck]==null || l[ck]==='') l[ck] = ex[k]; });
+    }catch(e){}
+  });
+  return rows;
+}
 // ── Which month a salary is for (saved with the record; old records fall back to the month it was paid) ──
 function salaryMonthOf(r){
   try{ const m = JSON.parse(r.receiptUrls||'{}').salary_month; if(m) return m; }catch(e){}
@@ -15368,7 +15395,7 @@ async function saveSalary(){
   const advPlan = staffAdvancePlan(name);
   const deduction = advPlan.deduction;
   try{
-    const {error: salErr} = await _sb.from('ledger').insert(toSnake({
+    const {data: salRows, error: salErr} = await ledgerInsertSafe(toSnake({
       employeeName: name, amount, mode, bank,
       date:now.toLocaleDateString('en-IN'),
       timestamp:now.getTime(),
@@ -15382,7 +15409,12 @@ async function saveSalary(){
       type: 'salary'
     }));
     if(salErr) throw salErr;   // before, a failed save still said "recorded"
-    await _sb.from('ledger').insert({bank,type:'debit',amount,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime(),work_ref:'',description:`Salary paid to ${name} — ${ymLabel(salMonth)}${note?' — '+note:''}`,by:currentUser.name,auto_entry:true});
+    const {error: debErr} = await _sb.from('ledger').insert({bank,type:'debit',amount,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime(),work_ref:'',description:`Salary paid to ${name} — ${ymLabel(salMonth)}${note?' — '+note:''}`,by:currentUser.name,auto_entry:true});
+    if(debErr){   // don't leave a salary record without its Cash/Bank entry
+      const sid = salRows && salRows[0] && salRows[0].id;
+      if(sid) await _sb.from('ledger').delete().eq('id', sid);
+      throw debErr;
+    }
     // Reduce advance balances (oldest first). When an advance is fully repaid, its monthly cut moves to the
     // next one still running, so the same cut (e.g. ₹3,000) carries on until everything is repaid.
     let carry = 0;
