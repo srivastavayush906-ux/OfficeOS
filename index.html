@@ -2506,15 +2506,15 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
         </div>
         <!-- Salary table -->
         <div id="salTabSalary">
-          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Base Salary</th><th>Advance Deducted</th><th>Net Paid (₹)</th><th>Mode</th><th>Bank</th><th>Paid By</th><th>Date & Time</th></tr></thead><tbody id="salaryBody"></tbody></table></div>
+          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Base Salary</th><th>Advance Deducted</th><th>Net Paid (₹)</th><th>Mode</th><th>Bank</th><th>Paid By</th><th>Date & Time</th><th data-restrict="creator-only"></th></tr></thead><tbody id="salaryBody"></tbody></table></div>
         </div>
         <!-- Advance table -->
         <div id="salTabAdvance" style="display:none;">
-          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Advance (₹)</th><th>Repayment</th><th>Remaining (₹)</th><th>Status</th><th>Given By</th><th>Date</th></tr></thead><tbody id="advanceBody"></tbody></table></div>
+          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Advance (₹)</th><th>Repayment</th><th>Remaining (₹)</th><th>Status</th><th>Given By</th><th>Date</th><th data-restrict="creator-only"></th></tr></thead><tbody id="advanceBody"></tbody></table></div>
         </div>
         <!-- Incentive table -->
         <div id="salTabIncentive" style="display:none;">
-          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Incentive (₹)</th><th>Reason</th><th>Given By</th><th>Date</th></tr></thead><tbody id="incentiveBody"></tbody></table></div>
+          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Incentive (₹)</th><th>Reason</th><th>Given By</th><th>Date</th><th data-restrict="creator-only"></th></tr></thead><tbody id="incentiveBody"></tbody></table></div>
         </div>
       </div>
     </div>
@@ -3287,6 +3287,7 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
       <div class="field"><label>Note (optional)</label>
         <input type="text" id="s_note" placeholder="e.g. January salary"/>
       </div>
+      <div class="field"><label>Date *</label><input type="date" id="s_date" onchange="salaryStaffChange()"/></div>
     </div>
     <div class="md-foot">
       <button class="btn btn-gray" onclick="closeModal('addSalaryModal')">Cancel</button>
@@ -3326,10 +3327,34 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
       <div class="field" id="adv_custom_field" style="display:none;"><label>Custom Repayment Plan</label>
         <textarea id="adv_custom_note" placeholder="Describe the repayment arrangement…" rows="2" style="width:100%;padding:9px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.88rem;resize:vertical;"></textarea>
       </div>
+      <div class="field"><label>Date *</label><input type="date" id="adv_date"/></div>
+      <div class="field"><label>Paid from *</label>
+        <select id="adv_mode" onchange="document.getElementById('adv_bankWrap').style.display=this.value==='Bank'?'':'none'">
+          <option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer)</option><option value="None">— Already paid earlier (no ledger entry)</option>
+        </select></div>
+      <div class="field" id="adv_bankWrap" style="display:none;"><label>Which bank *</label>
+        <select id="adv_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div>
     </div>
     <div class="md-foot">
       <button class="btn btn-gray" onclick="closeModal('giveAdvanceModal')">Cancel</button>
       <button class="btn btn-primary" onclick="saveAdvance()">💾 Save Advance</button>
+    </div>
+  </div>
+</div>
+
+<!-- ABSENT DAYS -->
+<div class="mo" id="absentModal">
+  <div class="md" style="max-width:420px;">
+    <button class="md-close" onclick="closeModal('absentModal')">×</button>
+    <div class="md-title">📅 Absent days</div>
+    <div id="ab_name" style="font-weight:700;font-size:.88rem;margin-bottom:12px;"></div>
+    <div class="field"><label>Month</label><select id="ab_month" onchange="absentMonthChange()"></select></div>
+    <div class="field"><label>Days absent</label><input type="number" id="ab_days" min="0" max="31" step="0.5" placeholder="0" oninput="absentPreview()"/></div>
+    <div id="ab_preview" style="font-size:.8rem;color:var(--r);font-weight:700;margin:-4px 0 10px;"></div>
+    <div style="font-size:.74rem;color:var(--gray);">This is cut from that month's salary in Pay Salary. Half days are allowed (e.g. 1.5). Leave empty or 0 for no absence.</div>
+    <div class="md-foot">
+      <button class="btn btn-gray" onclick="closeModal('absentModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveAbsentDays()">💾 Save</button>
     </div>
   </div>
 </div>
@@ -3348,6 +3373,13 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
     <div class="field"><label>Reason *</label>
       <input type="text" id="inc_reason" placeholder="e.g. Best performer this month, extra work…"/>
     </div>
+    <div class="field"><label>Date *</label><input type="date" id="inc_date"/></div>
+    <div class="g2"><div class="field"><label>Paid from *</label>
+        <select id="inc_mode" onchange="document.getElementById('inc_bankWrap').style.display=this.value==='Bank'?'':'none'">
+          <option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer)</option><option value="None">— Already paid earlier (no ledger entry)</option>
+        </select></div>
+      <div class="field" id="inc_bankWrap" style="display:none;"><label>Which bank *</label>
+        <select id="inc_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div></div>
     <div class="md-foot">
       <button class="btn btn-gray" onclick="closeModal('giveIncentiveModal')">Cancel</button>
       <button class="btn btn-success" onclick="saveIncentive()">✅ Save Incentive</button>
@@ -15165,21 +15197,46 @@ function populateSalarySelects() {
 }
 
 // ── Calculate absent-based salary deduction for a staff member for given month ──
+// Date box → Date (keeps the current time on that day); empty → now
+function _staffPayDate(id){
+  const v = document.getElementById(id)?.value || '';
+  const now = new Date();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return now;
+  const [y,m,d] = v.split('-').map(Number);
+  return new Date(y, m-1, d, now.getHours(), now.getMinutes(), now.getSeconds());
+}
+// Paid from Cash / Bank → money-out entry in the ledger (so Cash in Hand / Bank Ledger go down)
+function _staffPayMode(pfx){
+  const mode = document.getElementById(pfx+'_mode')?.value || 'Cash';
+  const bank = mode==='Bank' ? (document.getElementById(pfx+'_bank')?.value||'') : mode==='Cash' ? 'Cash' : '';
+  return {mode, bank};
+}
+function _resetStaffPayMode(pfx){
+  const m = document.getElementById(pfx+'_mode'); if(m) m.value = 'Cash';
+  const b = document.getElementById(pfx+'_bank'); if(b) b.value = '';
+  const w = document.getElementById(pfx+'_bankWrap'); if(w) w.style.display = 'none';
+}
+async function _staffLedgerDebit(bank, amount, when, description){
+  const {error} = await _sb.from('ledger').insert({bank, type:'debit', amount, date: when.toLocaleDateString('en-IN'), timestamp: when.getTime(), work_ref:'', description, by: currentUser.name, auto_entry: true});
+  if(error) throw error;
+}
+// the money-out entry saved together with an advance / incentive (same time + description)
+function _staffPairedDebit(ts, prefix){
+  return allLedger.find(l=>l.autoEntry && l.type==='debit' && Number(l.timestamp)===Number(ts) && String(l.description||'').startsWith(prefix));
+}
+function _setTodayDate(id){ const el = document.getElementById(id); if(!el) return; const t = new Date(); const iso = t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); el.value = iso; el.max = iso; }
+// Absent days are entered by hand on the staff card (📅 Absent days) — nothing is counted automatically.
+// Stored on the staff row: absent_days = {"2026-12": 3, ...}
+function staffAbsentMap(st){ const raw = st && st.absentDays; if(!raw) return {}; if(typeof raw==='object') return raw; try{ return JSON.parse(raw)||{}; }catch(e){ return {}; } }
+function _ymKey(year, month){ return year+'-'+String(month+1).padStart(2,'0'); }
 function calcAbsentDeduction(staffKey, baseSalary, year, month) {
   // month is 0-indexed (JS Date)
   const daysInMonth = new Date(year, month+1, 0).getDate();
   const dailyRate = baseSalary / daysInMonth;
-  // Count days they checked in this month
-  const attended = new Set(
-    allAttendance.filter(a => {
-      if(a.staffKey !== staffKey) return false;
-      const d = new Date(a.timestamp||0);
-      return d.getMonth()===month && d.getFullYear()===year && a.checkInTime;
-    }).map(a => a.date)
-  );
-  const absentDays = Math.max(0, daysInMonth - attended.size);
+  const st = allStaff.find(x=>x._key===staffKey);
+  const absentDays = Math.max(0, Math.min(daysInMonth, Number(staffAbsentMap(st)[_ymKey(year, month)])||0));
   const deduction = Math.round(dailyRate * absentDays);
-  return { daysInMonth, attendedDays: attended.size, absentDays, dailyRate: Math.round(dailyRate), deduction };
+  return { daysInMonth, daysCounted: daysInMonth, attendedDays: daysInMonth - absentDays, absentDays, dailyRate: Math.round(dailyRate), deduction };
 }
 
 function salModeChange(){document.getElementById('salBankField').style.display=document.getElementById('s_mode').value==='UPI'?'block':'none';}
@@ -15191,8 +15248,8 @@ function salaryStaffChange() {
   const staff = allStaff.find(s=>s.name===staffName);
   const base = staff?.baseSalary || 0;
 
-  // Absent deduction for current month
-  const now = new Date();
+  // Absent deduction for the month of the chosen date
+  const now = _staffPayDate('s_date');
   const absent = base && staff?._key
     ? calcAbsentDeduction(staff._key, base, now.getFullYear(), now.getMonth())
     : { absentDays:0, deduction:0, attendedDays:0, daysInMonth:30, dailyRate:0 };
@@ -15216,8 +15273,8 @@ function salaryStaffChange() {
   const absentEl = document.getElementById('s_absent_display');
   if(absentEl) {
     absentEl.textContent = absent.absentDays > 0
-      ? `−${inr(absent.deduction)} (${absent.absentDays} absent day${absent.absentDays>1?'s':''} of ${absent.daysInMonth})`
-      : `₹0 (attended ${absent.attendedDays}/${absent.daysInMonth} days ✅)`;
+      ? `−${inr(absent.deduction)} (${absent.absentDays} absent day${absent.absentDays>1?'s':''} entered for ${now.toLocaleString('en-IN',{month:'short', year:'numeric'})})`
+      : `₹0 (no absent days entered for ${now.toLocaleString('en-IN',{month:'short', year:'numeric'})})`;
     absentEl.style.color = absent.absentDays > 0 ? 'var(--r)' : '#16a34a';
   }
 
@@ -15235,6 +15292,7 @@ function showAddSalary(){
   document.getElementById('s_advance_display').textContent='₹0';
   const abEl=document.getElementById('s_absent_display');if(abEl){abEl.textContent='₹0';abEl.style.color='';}
   document.getElementById('s_net_display').textContent='—';
+  _setTodayDate('s_date');
   salModeChange();
   openModal('addSalaryModal');
 }
@@ -15249,8 +15307,8 @@ async function saveSalary(){
   if(!name||!amount||isNaN(amount)){toast('Fill all required fields','error');return;}
   const staff = allStaff.find(s=>s.name===name);
   const base = staff?.baseSalary||0;
-  // Absent-based deduction for current month
-  const now = new Date();
+  // Absent-based deduction for the month of the chosen date
+  const now = _staffPayDate('s_date');
   const absentInfo = base && staff?._key
     ? calcAbsentDeduction(staff._key, base, now.getFullYear(), now.getMonth())
     : { absentDays:0, deduction:0 };
@@ -15299,6 +15357,7 @@ function renderSalary(){
       <td style="font-size:.82rem;">${esc(s.bank||'—')}</td>
       <td style="font-size:.82rem;">${esc(s.by||'—')}</td>
       <td style="font-size:.78rem;color:var(--gray);">${esc(s.date)}${s.salaryNote?'<br/><span style="color:var(--gray)">'+esc(s.salaryNote)+'</span>':''}</td>
+      <td data-restrict="creator-only"><button class="btn btn-sm" style="background:var(--r);color:#fff;padding:3px 8px;font-size:.7rem;" onclick="deleteSalaryRecord('${s._key}')" title="Delete (creator only)">🗑️</button></td>
     </tr>`).join('');}
   }
   renderAdvances();
@@ -15321,12 +15380,15 @@ function renderStaffSalaryCards(){
       <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:.82rem;">
         <div><div style="color:var(--gray);font-size:.7rem;">Base</div><div style="font-weight:800;color:var(--p);">${base?inr(base):'Not set'}</div></div>
         ${base?`<div><div style="color:var(--gray);font-size:.7rem;">Daily Rate</div><div style="font-weight:700;color:#0369a1;">${inr(absent.dailyRate)}</div></div>`:''}
-        ${absent.absentDays>0?`<div><div style="color:var(--gray);font-size:.7rem;">Absent</div><div style="font-weight:700;color:var(--r);">${absent.absentDays}d −${inr(absent.deduction)}</div></div>`:'<div><div style="color:var(--gray);font-size:.7rem;">Attendance</div><div style="font-weight:700;color:#16a34a;">✅ ${absent.attendedDays}/${absent.daysInMonth}</div></div>'}
+        <div><div style="color:var(--gray);font-size:.7rem;">Absent (${now.toLocaleString('en-IN',{month:'short'})})</div><div style="font-weight:700;color:${absent.absentDays?'var(--r)':'#16a34a'};">${absent.absentDays?`${absent.absentDays}d${base?' −'+inr(absent.deduction):''}`:'0 days'}</div></div>
         ${pendingAdv>0?`<div><div style="color:var(--gray);font-size:.7rem;">Advance Due</div><div style="font-weight:800;color:var(--r);">${inr(pendingAdv)}</div></div>`:''}
         ${advDeduct>0?`<div><div style="color:var(--gray);font-size:.7rem;">Adv −/mo</div><div style="font-weight:700;color:#d97706;">−${inr(advDeduct)}</div></div>`:''}
         ${base?`<div><div style="color:var(--gray);font-size:.7rem;">Net Payable</div><div style="font-weight:800;color:var(--g);">${inr(net)}</div></div>`:''}
       </div>
-      <button class="btn btn-sm btn-outline" onclick="showSetBaseSalary('${esc(s._key)}','${esc(s.name)}',${base})">✏️ Set Base</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-outline" onclick="showSetBaseSalary('${esc(s._key)}','${esc(s.name)}',${base})">✏️ Set Base</button>
+        <button class="btn btn-sm btn-outline" onclick="showAbsentDays('${esc(s._key)}')">📅 Absent days</button>
+      </div>
     </div>`;
   }).join('');
   el.innerHTML = cards ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin-bottom:16px;">${cards}</div>` : '';
@@ -15343,6 +15405,52 @@ function showSetBaseSalary(key, name, current){
     toast('✅ Base salary updated','success');
     loadAllData().then(()=>{renderSalary();});
   });
+}
+
+// ── 📅 Absent days (entered by hand, per month) ──
+let _absentKey = null;
+function showAbsentDays(key){
+  const st = allStaff.find(x=>x._key===key); if(!st) return;
+  _absentKey = key;
+  const sel = document.getElementById('ab_month');
+  const now = new Date(), opts = [];
+  for(let i=0;i<12;i++){ const d = new Date(now.getFullYear(), now.getMonth()-i, 1); opts.push(`<option value="${_ymKey(d.getFullYear(), d.getMonth())}">${d.toLocaleString('en-IN',{month:'long', year:'numeric'})}</option>`); }
+  sel.innerHTML = opts.join('');
+  document.getElementById('ab_name').textContent = st.name + (st.baseSalary ? ' · base '+inr(st.baseSalary) : ' · base not set');
+  absentMonthChange();
+  openModal('absentModal');
+}
+function absentMonthChange(){
+  const st = allStaff.find(x=>x._key===_absentKey); if(!st) return;
+  const ym = document.getElementById('ab_month').value;
+  document.getElementById('ab_days').value = staffAbsentMap(st)[ym] || '';
+  absentPreview();
+}
+function absentPreview(){
+  const st = allStaff.find(x=>x._key===_absentKey); if(!st) return;
+  const [y,m] = document.getElementById('ab_month').value.split('-').map(Number);
+  const dim = new Date(y, m, 0).getDate();
+  const days = parseFloat(document.getElementById('ab_days').value)||0;
+  const base = st.baseSalary||0;
+  document.getElementById('ab_preview').textContent = base ? `${days} day${days===1?'':'s'} × ${inr(Math.round(base/dim))}/day (${dim}-day month) = −${inr(Math.round(base/dim*days))}` : 'Set the base salary to see the deduction';
+}
+async function saveAbsentDays(){
+  const st = allStaff.find(x=>x._key===_absentKey); if(!st) return;
+  const ym = document.getElementById('ab_month').value;
+  const [y,m] = ym.split('-').map(Number), dim = new Date(y, m, 0).getDate();
+  const raw = document.getElementById('ab_days').value.trim();
+  const days = raw==='' ? 0 : parseFloat(raw);
+  if(isNaN(days) || days < 0 || days > dim){ toast(`Enter 0 to ${dim} days`,'error'); return; }
+  const map = {...staffAbsentMap(st)};
+  if(days) map[ym] = days; else delete map[ym];
+  const {error} = await _sb.from('staff').update({absent_days: JSON.stringify(map)}).eq('id', st._key);
+  if(error){
+    toast(/absent_days/i.test(error.message||'') ? 'One-time setup needed: run the absent-days SQL in Supabase (see chat)' : 'Error: '+error.message,'error');
+    return;
+  }
+  toast(`✅ ${st.name}: ${days} absent day${days===1?'':'s'} saved`,'success');
+  closeModal('absentModal');
+  await loadAllData(); renderSalary();
 }
 
 // ── Advance ──
@@ -15372,6 +15480,7 @@ function showGiveAdvance(){
   document.getElementById('adv_custom_note').value='';
   document.getElementById('adv_base_display').textContent='—';
   document.getElementById('adv_amt_hint').style.display='none';
+  _setTodayDate('adv_date'); _resetStaffPayMode('adv');
   advRepayChange();
   openModal('giveAdvanceModal');
 }
@@ -15382,9 +15491,11 @@ async function saveAdvance(){
   const monthly = repayType==='monthly' ? parseFloat(document.getElementById('adv_monthly').value)||0 : (repayType==='lumpsum'?amount:0);
   const customNote = document.getElementById('adv_custom_note')?.value?.trim()||'';
   if(!name||!amount||isNaN(amount)){toast('Fill all required fields','error');return;}
+  const pay = _staffPayMode('adv');
+  if(pay.mode==='Bank' && !pay.bank){ toast('Select which bank the advance was paid from','error'); return; }
   const staff = allStaff.find(s=>s.name===name);
   const base = staff?.baseSalary||0;
-  const now = new Date();
+  const now = _staffPayDate('adv_date');
   try{
     const {error: advErr} = await _sb.from('advances').insert({
       staff_name:name, amount, remaining_amount:amount,
@@ -15393,7 +15504,8 @@ async function saveAdvance(){
       date:now.toLocaleDateString('en-IN'), timestamp:now.getTime(), status:'active'
     });
     if(advErr) throw advErr;   // before, a failed save still said "recorded"
-    toast('✅ Advance recorded','success');
+    if(pay.bank) await _staffLedgerDebit(pay.bank, amount, now, `Advance given to ${name}`);
+    toast(`✅ Advance recorded${pay.bank?' — '+inr(amount)+' out of '+pay.bank:''}`,'success');
     closeModal('giveAdvanceModal');
     await loadAllData();
     renderAdvances();
@@ -15413,20 +15525,25 @@ async function renderAdvances(){
     <td><span class="badge ${a.status==='cleared'?'bg':'bo'}">${a.status==='cleared'?'✅ Cleared':'⏳ Active'}</span></td>
     <td style="font-size:.8rem;">${esc(a.givenBy||'—')}</td>
     <td style="font-size:.78rem;color:var(--gray);">${esc(a.date||'—')}</td>
+    <td data-restrict="creator-only"><button class="btn btn-sm" style="background:var(--r);color:#fff;padding:3px 8px;font-size:.7rem;" onclick="deleteAdvanceRecord('${a._key}')" title="Delete (creator only)">🗑️</button></td>
   </tr>`).join('');
   renderStaffSalaryCards();
 }
 
 // ── Incentive ──
-function showGiveIncentive(){populateSalarySelects();document.getElementById('inc_name').value='';document.getElementById('inc_amount').value='';document.getElementById('inc_reason').value='';openModal('giveIncentiveModal');}
+function showGiveIncentive(){populateSalarySelects();document.getElementById('inc_name').value='';document.getElementById('inc_amount').value='';document.getElementById('inc_reason').value='';_setTodayDate('inc_date');_resetStaffPayMode('inc');openModal('giveIncentiveModal');}
 async function saveIncentive(){
   const name=document.getElementById('inc_name').value, amount=parseFloat(document.getElementById('inc_amount').value), reason=document.getElementById('inc_reason').value.trim();
   if(!name||!amount||!reason){toast('Fill all required fields','error');return;}
-  const now=new Date();
+  const pay = _staffPayMode('inc');
+  if(pay.mode==='Bank' && !pay.bank){ toast('Select which bank the incentive was paid from','error'); return; }
+  const now=_staffPayDate('inc_date');
   try{
     const {error} = await _sb.from('incentives').insert({staff_name:name,amount,reason,given_by:currentUser.name,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime()});
     if(error) throw error;   // before, a failed save still said "recorded"
-    toast('✅ Incentive recorded','success');
+    if(pay.bank) await _staffLedgerDebit(pay.bank, amount, now, `Incentive paid to ${name}${reason?' — '+reason:''}`);
+    toast(`✅ Incentive recorded${pay.bank?' — '+inr(amount)+' out of '+pay.bank:''}`,'success');
+    await loadAllData();
     closeModal('giveIncentiveModal');
     renderIncentives();
   }catch(e){toast('Error: '+e.message,'error');}
@@ -15435,14 +15552,65 @@ async function renderIncentives(){
   let data=[]; try{const r=await _sb.from('incentives').select('*').order('timestamp',{ascending:false});data=r.data||[];}catch(e){}
   const tbody=document.getElementById('incentiveBody');
   if(!tbody) return;
-  if(!data.length){tbody.innerHTML='<tr><td colspan="5" class="nd">No incentives recorded</td></tr>';return;}
+  if(!data.length){tbody.innerHTML='<tr><td colspan="6" class="nd">No incentives recorded</td></tr>';return;}
   tbody.innerHTML=data.map(i=>`<tr>
     <td><strong>${esc(i.staff_name)}</strong></td>
     <td style="font-weight:800;color:var(--g);">${inr(i.amount||0)}</td>
     <td style="font-size:.82rem;">${esc(i.reason||'—')}</td>
     <td style="font-size:.82rem;">${esc(i.given_by||'—')}</td>
     <td style="font-size:.78rem;color:var(--gray);">${esc(i.date||'—')}</td>
+    <td data-restrict="creator-only"><button class="btn btn-sm" style="background:var(--r);color:#fff;padding:3px 8px;font-size:.7rem;" onclick="deleteIncentiveRecord('${i.id}')" title="Delete (creator only)">🗑️</button></td>
   </tr>`).join('');
+}
+// ── Delete salary / advance / incentive — creator only ──
+async function deleteSalaryRecord(key){
+  if(!isCreatorUser()){ toast('🔒 Only the creator can delete salary, advance and incentive records','error'); return; }
+  const r = allSalary.find(x=>x._key===key); if(!r) return;
+  // the "Salary paid to …" money-out entry saved with it (same time) is removed too, so Cash/Bank go back
+  const pair = allLedger.find(l=>l._key!==key && l.autoEntry && l.type==='debit' && Number(l.timestamp)===Number(r.timestamp) && String(l.description||'').startsWith('Salary paid to '+r.employeeName));
+  const advBack = Number(r.advanceDeduction)||0;
+  if(!confirm(`Delete salary record: ${r.employeeName} ${inr(r.amount||0)} (${r.date})?${pair?`\n\nIts ${inr(pair.amount||0)} payment from ${pair.bank} is removed too.`:''}${advBack?`\n${inr(advBack)} advance deduction is added back to the advance balance.`:''}`)) return;
+  try {
+    const {error} = await _sb.from('ledger').delete().eq('id', key); if(error) throw error;
+    if(pair){ const {error: e2} = await _sb.from('ledger').delete().eq('id', pair._key); if(e2) throw e2; }
+    if(advBack){   // give the deducted amount back to this person's advances (newest first, up to each advance's amount)
+      let left = advBack;
+      for(const a of (window._allAdvances||[]).filter(a=>a.staffName===r.employeeName)){
+        if(left<=0) break;
+        const room = Math.max(0, (Number(a.amount)||0) - (Number(a.remainingAmount)||0)); if(!room) continue;
+        const add = Math.min(room, left); left -= add;
+        await _sb.from('advances').update({remaining_amount: (Number(a.remainingAmount)||0)+add, status:'active'}).eq('id', a._key);
+      }
+    }
+    auditLog('DELETE_SALARY', {staffName: r.employeeName, amount: r.amount, date: r.date, bank: pair?pair.bank:r.bank, advanceAddedBack: advBack});
+    toast('🗑️ Salary record deleted','success');
+    await loadAllData(); renderSalary();
+  } catch(e){ toast('Error: '+e.message,'error'); }
+}
+async function deleteAdvanceRecord(key){
+  if(!isCreatorUser()){ toast('🔒 Only the creator can delete salary, advance and incentive records','error'); return; }
+  const a = (window._allAdvances||[]).find(x=>x._key===key); if(!a) return;
+  const pair = _staffPairedDebit(a.timestamp, 'Advance given to '+a.staffName);
+  if(!confirm(`Delete advance: ${a.staffName} ${inr(a.amount||0)} (${a.date})?\n\nIts remaining ${inr(a.remainingAmount||0)} will no longer be cut from salary.${pair?`\nIts ${inr(pair.amount||0)} payment from ${pair.bank} is removed too.`:''}`)) return;
+  const {error} = await _sb.from('advances').delete().eq('id', key);
+  if(error){ toast('Error: '+error.message,'error'); return; }
+  if(pair){ const {error: e2} = await _sb.from('ledger').delete().eq('id', pair._key); if(e2) toast('Advance deleted, but its ledger entry was not: '+e2.message,'error'); }
+  await loadAllData();
+  auditLog('DELETE_ADVANCE', {staffName: a.staffName, amount: a.amount, remaining: a.remainingAmount, date: a.date});
+  toast('🗑️ Advance deleted','success'); renderAdvances();
+}
+async function deleteIncentiveRecord(key){
+  if(!isCreatorUser()){ toast('🔒 Only the creator can delete salary, advance and incentive records','error'); return; }
+  const {data: old} = await _sb.from('incentives').select('*').eq('id', key);
+  const o = old && old[0] || {};
+  const pair = o.timestamp ? _staffPairedDebit(o.timestamp, 'Incentive paid to '+o.staff_name) : null;
+  if(!confirm(`Delete this incentive record?${pair?`\n\nIts ${inr(pair.amount||0)} payment from ${pair.bank} is removed too.`:''}`)) return;
+  const {error} = await _sb.from('incentives').delete().eq('id', key);
+  if(error){ toast('Error: '+error.message,'error'); return; }
+  if(pair){ const {error: e2} = await _sb.from('ledger').delete().eq('id', pair._key); if(e2) toast('Incentive deleted, but its ledger entry was not: '+e2.message,'error'); }
+  await loadAllData();
+  auditLog('DELETE_INCENTIVE', {staffName: o.staff_name, amount: o.amount, reason: o.reason, date: o.date});
+  toast('🗑️ Incentive deleted','success'); renderIncentives();
 }
 
 // ── Complaints ──
@@ -15547,7 +15715,7 @@ async function renderAccessLog(){
   const actionLabels = {
     DELETE_WORK:'🗑️ Work Deleted', REJECT_WORK:'🚫 Work Rejected (removed)', EDIT_WORK:'✏️ Work Edited',
     DELETE_PAYMENT:'🗑️ Payment Deleted', DELETE_RTO:'🗑️ RTO Spend Deleted', EDIT_RTO:'✏️ RTO Spend Edited',
-    CREATOR_DELETE_LEDGER:'🗑️ Ledger Entry Deleted', DELETE_MANUAL_DUE:'🗑️ Manual Due / Excess Deleted', EDIT_STAFF_ROLE:'👤 Staff Role Changed', VEHICLE_MOVED:'🚗 Vehicle Moved to Another Client', DELETE_VEHICLE:'🗑️ Vehicle Removed from List', DELETE_QUOTATION:'🗑️ Quotation Deleted',
+    CREATOR_DELETE_LEDGER:'🗑️ Ledger Entry Deleted', DELETE_MANUAL_DUE:'🗑️ Manual Due / Excess Deleted', EDIT_STAFF_ROLE:'👤 Staff Role Changed', DELETE_SALARY:'🗑️ Salary Record Deleted', DELETE_ADVANCE:'🗑️ Advance Deleted', DELETE_INCENTIVE:'🗑️ Incentive Deleted', VEHICLE_MOVED:'🚗 Vehicle Moved to Another Client', DELETE_VEHICLE:'🗑️ Vehicle Removed from List', DELETE_QUOTATION:'🗑️ Quotation Deleted',
     RECALC_PAID:'🔄 Paid Amount Recalculated', WRITE_OFF:'✂️ Write-off Given', EXCEL_IMPORT:'📤 Excel Import', EXCEL_IMPORT_UNDO:'↩️ Excel Import Undone'
   };
   const isDel = a => a.startsWith('DELETE') || a==='REJECT_WORK' || a==='CREATOR_DELETE_LEDGER' || a==='EXCEL_IMPORT_UNDO';
