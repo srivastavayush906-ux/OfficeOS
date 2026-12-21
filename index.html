@@ -1402,6 +1402,7 @@ hr.dv { border: none; border-top: 1px solid var(--grayb); margin: 14px 0; }
 body:not(.is-creator) [data-restrict="print-export"],
 body:not(.is-creator) [data-restrict="owner-only-btn"],
 body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
+body:not(.can-receipt) [data-restrict="receipt"]{display:none!important;}
 @media print{
   body.app-on:not(.is-creator) > *{display:none!important;}
   body.app-on:not(.is-creator)::after{content:"Printing is only available to the creator.";display:block;padding:40px;font:700 18px sans-serif;}
@@ -4169,6 +4170,7 @@ async function loginSuccess(deviceName) {
   document.getElementById('sidebarRole').textContent = roleLabel;
   document.body.classList.add('app-on');
   document.body.classList.toggle('is-creator', currentUser.role==='creator');
+  document.body.classList.toggle('can-receipt', canPrintReceipt());
   document.getElementById('ownerNav').style.display = (currentUser.role==='owner'||currentUser.role==='creator')?'block':'none';
   const verNav = document.getElementById('nav-verification');
   if(verNav) verNav.style.display = ['owner','manager','creator'].includes(currentUser.role)?'flex':'none';
@@ -4322,7 +4324,7 @@ function doLogout() {
     _sb.from('device_sessions').delete().eq('user_id', currentUser.uid||currentUser.id).then(()=>{}).catch(()=>{});
   }
   try { localStorage.removeItem('nl_session'); localStorage.removeItem('nl_session_expires'); } catch(e) {}
-  document.body.classList.remove('is-creator'); allImported=[]; allVehicles=[]; allQuotes=[];
+  document.body.classList.remove('is-creator','can-receipt'); allImported=[]; allVehicles=[]; allQuotes=[];
   currentUser=null; allWorks=[];allStaff=[];allLedger=[];allSalary=[];allFollowups=[];allCash=[];allAttendance=[];
   document.getElementById('mainApp').classList.remove('show');
   document.getElementById('loginPage').classList.add('show');
@@ -5193,7 +5195,7 @@ function forceLogout(message) {
     localStorage.removeItem('nl_session');
     localStorage.removeItem('nl_session_expires');
   } catch(e) {}
-  currentUser = null; document.body.classList.remove('is-creator'); allImported=[]; allVehicles=[]; allQuotes=[];
+  currentUser = null; document.body.classList.remove('is-creator','can-receipt'); allImported=[]; allVehicles=[]; allQuotes=[];
   allWorks=[]; allStaff=[]; allLedger=[]; allSalary=[]; allFollowups=[]; allCash=[]; allAttendance=[];
   document.getElementById('mainApp').classList.remove('show');
   document.getElementById('loginPage').classList.add('show');
@@ -6796,7 +6798,7 @@ function renderWorkTable(){
         <button class="btn btn-sm btn-outline" onclick="viewWork('${w._key}')">View</button>
         ${w.status!=='done'?`<button class="btn btn-sm btn-gray" onclick="openEditWork('${w._key}')">✏️</button>`:''}
         <button class="btn btn-sm btn-outline" onclick="duplicateWork('${w._key}')" title="Duplicate Work">📋</button>
-        <button class="btn btn-sm btn-outline" onclick="printReceipt('${w._key}')" data-restrict="print-export" title="Print Receipt">🖨️</button>
+        <button class="btn btn-sm btn-outline" onclick="printReceipt('${w._key}')" data-restrict="receipt" title="Print Receipt">🖨️</button>
         <button class="btn btn-sm btn-success" onclick="waFromWork('${w._key}')" title="WhatsApp">📱</button>
         ${currentUser&&(currentUser.role==='owner'||currentUser.role==='creator')?`<button class="btn btn-sm btn-danger" onclick="deleteWork('${w._key}')">🗑️</button>`:''}
         ${w.status!=='done'?`<button class="btn btn-sm btn-primary" onclick="openCloseWork('${w._key}')" title="Close Work (only allowed when there are no dues)">🔒 Close</button>`:''}
@@ -6995,6 +6997,7 @@ function applyStaffRestrictions() {
     el.style.display = notCreator ? 'none' : '';
   });
   void isStaff; void isNotOwner;
+  document.querySelectorAll('[data-restrict="receipt"]').forEach(el => { el.style.display = canPrintReceipt() ? '' : 'none'; });
   document.querySelectorAll('[data-restrict="writeoff-report"]').forEach(el => { el.style.display = canWriteOff() ? '' : 'none'; });
 }
 
@@ -8838,7 +8841,7 @@ function viewWork(key){
     ${soldBannerHtml(w)}
     <!-- Actions -->
     <div style="display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;">
-      <button class="btn btn-outline btn-sm" onclick="printReceipt('${key}')" data-restrict="print-export">🖨️ Receipt</button>
+      <button class="btn btn-outline btn-sm" onclick="printReceipt('${key}')" data-restrict="receipt">🖨️ Receipt</button>
       <button class="btn btn-sm" style="background:#25d366;color:#fff;" onclick="waFromWork('${key}')">📱 WhatsApp</button>
       <button class="btn btn-primary btn-sm" onclick="openAddDetails('${key}')">📝 Add Details</button>
       ${w.status!=='done'?`<button class="btn btn-gray btn-sm" onclick="closeModal('workDetailModal');openEditWork('${key}')">✏️ Edit</button>`:''}
@@ -9106,6 +9109,8 @@ const VENDOR_OTHER = '__other__';
 const KEEP_PRICE = '__keep__';
 // Margin & vendor export: owner only.  Purchase prices & Vendors page: owner + manager.
 function isCreatorUser(){ return !!currentUser && currentUser.role==='creator'; }
+// Work receipts: creator, owner and manager (everything else in print / export / import stays creator-only)
+function canPrintReceipt(){ return !!currentUser && ['creator','owner','manager'].includes(currentUser.role); }
 function creatorOnlyGuard(){ if(isCreatorUser()) return true; toast('🔒 Export, print and import are only available to the creator','error'); return false; }
 function creatorPrint(){ if(creatorOnlyGuard()) window.print(); }
 function canSeeMargin(){ return !!currentUser && (currentUser.role==='owner' || currentUser.role==='creator'); }
@@ -13467,6 +13472,7 @@ function recoAddToLedger(credit, debit, dateStr, desc) {
 // PRINT RECEIPT
 // ============================================================
 function printReceipt(key) {
+  if(!canPrintReceipt()){ toast('🔒 Receipts can be printed by the creator, owner and manager only','error'); return; }
   const w = allWorks.find(x=>x._key===key);
   if(!w) return;
 
@@ -13883,7 +13889,7 @@ function printReceipt(key) {
     Thank you for choosing Nandan Legal Services!<br/>Keep this receipt for your records.
   </div>
   <br/>
-  <button onclick="window.print()" data-restrict="print-export" style="width:100%;padding:11px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">🖨️ Print Receipt</button>
+  <button onclick="window.print()" style="width:100%;padding:11px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">🖨️ Print Receipt</button>
   </body></html>`);
   win.document.close();
 }
