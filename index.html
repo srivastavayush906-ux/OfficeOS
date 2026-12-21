@@ -3310,8 +3310,8 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
         <div id="adv_base_display" style="padding:9px 12px;background:#f0fdf4;border:1.5px solid #86efac;border-radius:9px;font-weight:800;color:#166534;">—</div>
       </div>
       <div class="field"><label>Advance Amount (₹) *</label>
-        <input type="number" id="adv_amount" min="0" placeholder="Cannot exceed base salary" oninput="advAmtCheck()"/>
-        <div id="adv_amt_hint" style="font-size:.75rem;margin-top:4px;color:var(--r);display:none;">⚠️ Cannot exceed base salary</div>
+        <input type="number" id="adv_amount" min="0" placeholder="₹ amount" oninput="advAmtCheck()"/>
+        <div id="adv_amt_hint" style="font-size:.75rem;margin-top:4px;color:#b45309;display:none;">ℹ️ More than one month's base salary — allowed</div>
       </div>
       <div class="field"><label>Repayment Plan *</label>
         <select id="adv_repay_type" onchange="advRepayChange()">
@@ -4507,7 +4507,11 @@ async function _loadAllDataNow() {
   })();
   // Salary records: rows with both employee_name AND salary fields (base_salary or salary_note)
   // This excludes RTO Spend (osp_entry=true) and Employee Ledger (no salary fields)
-  allSalary = allLedger.filter(r => r.employeeName && (r.baseSalary || r.salaryNote !== undefined || r.advanceDeduction !== undefined) && !r.ospEntry);
+  // Only real salary payments (Pay Salary saves type 'salary'). Before, any entry with an employee name
+  // counted — the DB returns empty salary fields as null (not undefined), so money given to an employee
+  // for RTO spend showed up here as "salary" (and in the P&L salary total).
+  allSalary = allLedger.filter(r => r.employeeName && !r.ospEntry && (r.type === 'salary' ||
+    Number(r.baseSalary) > 0 || (r.salaryNote != null && r.salaryNote !== '') || Number(r.advanceDeduction) > 0));
   allFollowups = fuData.map(camelRow);
   allCash = allLedger.filter(r=>r.bank==='Cash');
   allAttendance = atData.map(camelRow);
@@ -8569,6 +8573,7 @@ function chLedgerHTML(data, vehFilter, ctx){
   </table></div>`;
 }
 
+var _chData = null, _chVehFilter = '__all', _duesLedger = null, _duesVehFilter = '__all';   // were undeclared: saving a vehicle before any client search failed with "_chData is not defined"
 let _chTab = 'statement', _chOnly = null;
 function chRenderLedger(){
   const el=document.getElementById('chResult');
@@ -11401,8 +11406,13 @@ function openVehicleModal(key, phone, cid, name){
     </div>
     <div class="g2">
       <div class="field"><label>Client (who brings work)</label>${inp('vm_cname', v?v.clientName:(name||''), 'Client name')}</div>
-      <div class="field"><label>Client mobile</label>${inp('vm_cphone', v?v.clientPhone:(phone||''), '10-digit mobile', 'maxlength="10" inputmode="numeric"'+(v&&!canOwnVehicles()?' disabled':''))}</div>
+      <div class="field"><label>Client mobile</label>${inp('vm_cphone', v?v.clientPhone:(phone||''), '10-digit mobile', 'maxlength="10" inputmode="numeric" oninput="vmMobileChanged()"')}</div>
     </div>
+    ${v && normPhone(v.clientPhone) ? `<div id="vm_moveBox" style="display:none;background:#fff7ed;border:1.5px solid #fdba74;border-radius:10px;padding:10px 12px;margin:-4px 0 10px;">
+      <div style="font-weight:800;font-size:.82rem;color:#c2410c;margin-bottom:6px;">🔁 Moving ${esc(v.vehicleNo)} to another client (was ${esc(v.clientName||'—')} · ${esc(v.clientPhone)})</div>
+      <div class="field" style="margin-bottom:8px;"><label>Reason *</label><input type="text" id="vm_moveReason" placeholder="e.g. vehicle sold to new owner / wrong number earlier" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;"/></div>
+      <div class="field" style="margin-bottom:0;"><label>Receipt / proof ${canOwnVehicles()?'<span style="font-weight:400;">(optional for owner)</span>':'*'}</label><input type="file" id="vm_moveProof" accept="image/*,application/pdf"/></div>
+    </div>` : ''}
     <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;margin:-2px 0 8px;"><input type="checkbox" id="vm_isowner" ${clientIsOwnerDefault?'checked':''}${dis} onchange="document.getElementById('vm_ownerWrap').style.display=this.checked?'none':''"/> Client is the owner</label>
     <div class="g2" id="vm_ownerWrap" style="${clientIsOwnerDefault?'display:none;':''}">
       <div class="field"><label>Owner name (RC)</label>${inp('vm_oname', v?v.ownerName:'', 'Owner as on RC')}</div>
@@ -11428,10 +11438,17 @@ function openVehicleModal(key, phone, cid, name){
         <div><input type="date" id="vm_exp_${type}" value="${c?esc(c.date):''}" data-orig="${c?esc(c.date):''}"${dis} style="width:100%;padding:7px 9px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.84rem;"/>${extra}</div></div>`;
     }).join('')}
     ${v && (d.history||[]).length ? `<details style="margin-top:10px;font-size:.76rem;"><summary style="cursor:pointer;font-weight:700;">🕘 History (${d.history.length})</summary>${d.history.slice().reverse().map(h=>`<div style="padding:3px 0;border-bottom:1px solid var(--grayb);">${new Date(h.at).toLocaleDateString('en-IN')} · ${esc(h.by||'')} · ${esc(h.what||'')}</div>`).join('')}</details>` : ''}
-    ${v && (d.prev||[]).length ? `<div style="font-size:.74rem;color:var(--gray);margin-top:6px;">Earlier with: ${d.prev.map(p=>`${esc(p.clientName||p.ownerName||'—')} (${esc(p.clientPhone||p.ownerPhone||'—')}) till ${esc(p.until||'')}${p.reason?' — '+esc(p.reason):''}`).join('; ')}</div>` : ''}`;
+    ${v && (d.prev||[]).length ? `<div style="font-size:.74rem;color:var(--gray);margin-top:6px;">Earlier with: ${d.prev.map(p=>`${esc(p.clientName||p.ownerName||'—')} (${esc(p.clientPhone||p.ownerPhone||'—')}) till ${esc(p.until||'')}${p.reason?' — '+esc(p.reason):''}${p.proof?` <a href="${esc(p.proof)}" target="_blank" style="color:var(--p);">📎 receipt</a>`:''}`).join('; ')}</div>` : ''}`;
   document.getElementById('vehModalSave').style.display = ro ? 'none' : '';
   document.getElementById('vehModalDelete').style.display = (v && canOwnVehicles()) ? '' : 'none';
   openModal('vehModal');
+}
+// client mobile changed on an existing vehicle → it is a MOVE: reason (+ receipt for managers) needed
+function vmMobileChanged(){
+  const box = document.getElementById('vm_moveBox'); if(!box || !_vehEdit || !_vehEdit.key) return;
+  const v = allVehicles.find(x=>x._key===_vehEdit.key); if(!v) return;
+  const now = normPhone(document.getElementById('vm_cphone').value);
+  box.style.display = (now.length===10 && now !== normPhone(v.clientPhone)) ? '' : 'none';
 }
 let _vehSaveBusy = false;
 async function saveVehicleModal(){
@@ -11452,7 +11469,19 @@ async function saveVehicleModal(){
   if(!isOwner && g('vm_ophone') && ophone.length!==10){ toast('Owner mobile must be 10 digits','error'); return; }
   // same mobile on another client's vehicle is fine; the VEHICLE itself must not belong to another client
   const patch = {vehicle_no: no, client_name: cname, owner_name: oname, owner_phone: ophone, chassis_last5: g('vm_ch').toUpperCase(), engine_last5: g('vm_en').toUpperCase(), gbw: g('vm_gbw')};
-  if(!v || canOwnVehicles()){ patch.client_phone = cphone; patch.client_id = cphone ? ((allWorks.find(w=>normPhone(w.phone)===cphone && w.clientId)||{}).clientId || (v&&normPhone(v.clientPhone)===cphone?v.clientId:'') || _vehEdit.cid || '') : ''; }
+  // moving an existing vehicle to another mobile: owner or manager, with a reason (+ receipt for managers)
+  const isMove = !!v && !!normPhone(v.clientPhone) && cphone.length===10 && cphone !== normPhone(v.clientPhone);
+  let moveReason = '', moveFile = null;
+  if(isMove){
+    if(!canEditVehicles()){ toast('Only the owner or a manager can move a vehicle to another client','error'); return; }
+    moveReason = (document.getElementById('vm_moveReason')?.value||'').trim();
+    moveFile = document.getElementById('vm_moveProof')?.files?.[0] || null;
+    if(!moveReason){ toast('Write the reason for moving this vehicle','error'); document.getElementById('vm_moveReason')?.focus(); return; }
+    if(!canOwnVehicles() && !moveFile){ toast('Upload the receipt / proof for moving this vehicle','error'); return; }
+    if(!confirm(`Move ${v.vehicleNo} from ${v.clientName||'—'} (${v.clientPhone}) to ${cname||'—'} (${cphone})?\n\nReason: ${moveReason}`)) return;
+    if(!confirm(`Please confirm again: ${v.vehicleNo} will be listed under ${cphone}.`)) return;
+  }
+  if(!v || canEditVehicles()){ patch.client_phone = cphone; patch.client_id = cphone ? ((allWorks.find(w=>normPhone(w.phone)===cphone && w.clientId)||{}).clientId || (v&&normPhone(v.clientPhone)===cphone?v.clientId:'') || _vehEdit.cid || '') : ''; }
   const d = v ? vehData(v) : {};
   const exp = {...(d.exp||{})}, changed = [];
   VEH_DOCS.forEach(([type,,label])=>{
@@ -11476,8 +11505,16 @@ async function saveVehicleModal(){
       dataPatch.rc = {url, name: file.name, at: Date.now(), by: currentUser.name};
       changed.push('RC '+(d.rc&&d.rc.url?'replaced':'uploaded'));
     }
+    let moveProof = '';
+    if(isMove){
+      if(moveFile){ moveProof = await uploadDocToStorage(moveFile, 'vehmove_'+no) || ''; if(!moveProof) throw new Error('receipt upload failed'); }
+      dataPatch.prev = [...(Array.isArray(d.prev)?d.prev:[]), {ownerName: v.ownerName, ownerPhone: v.ownerPhone, clientPhone: v.clientPhone, clientName: v.clientName,
+        until: new Date().toLocaleDateString('en-IN'), reason: 'Moved: '+moveReason, proof: moveProof, by: currentUser.name}];
+      changed.unshift(`Moved from ${v.clientName||''} (${v.clientPhone}) to ${cname} (${cphone}) — ${moveReason}`);
+    }
     const note = v ? (changed.length ? 'Edited: '+changed.join(', ') : 'Edited details') : 'Added by hand';
     await vehSave(v, patch, dataPatch, note);
+    if(isMove) auditLog('VEHICLE_MOVED', {vehicle: no, from: (v.clientName||'')+' '+(v.clientPhone||''), to: cname+' '+cphone, reason: moveReason, permissionSlipUrl: moveProof});
     toast(v ? '✅ Vehicle updated' : `✅ ${no} added`,'success');
     closeModal('vehModal');
     await loadAllData();
@@ -15221,7 +15258,7 @@ async function saveSalary(){
   const pendingAdvances = (window._allAdvances||[]).filter(a=>a.staffName===name&&a.status!=='cleared');
   const deduction = pendingAdvances.reduce((s,a)=>s+(a.monthlyDeduction||0),0);
   try{
-    await _sb.from('ledger').insert(toSnake({
+    const {error: salErr} = await _sb.from('ledger').insert(toSnake({
       employeeName: name, amount, mode, bank,
       date:now.toLocaleDateString('en-IN'),
       timestamp:now.getTime(),
@@ -15233,6 +15270,7 @@ async function saveSalary(){
       by: currentUser.name,
       type: 'salary'
     }));
+    if(salErr) throw salErr;   // before, a failed save still said "recorded"
     await _sb.from('ledger').insert({bank,type:'debit',amount,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime(),work_ref:'',description:`Salary paid to ${name}${note?' — '+note:''}`,by:currentUser.name,auto_entry:true});
     // Reduce pending advance remaining amounts
     for(const adv of pendingAdvances){
@@ -15346,15 +15384,15 @@ async function saveAdvance(){
   if(!name||!amount||isNaN(amount)){toast('Fill all required fields','error');return;}
   const staff = allStaff.find(s=>s.name===name);
   const base = staff?.baseSalary||0;
-  if(base && amount>base){toast('Advance cannot exceed base salary','error');return;}
   const now = new Date();
   try{
-    await _sb.from('advances').insert({
+    const {error: advErr} = await _sb.from('advances').insert({
       staff_name:name, amount, remaining_amount:amount,
       repay_type:repayType, monthly_deduction:monthly,
       custom_note:customNote, given_by:currentUser.name,
       date:now.toLocaleDateString('en-IN'), timestamp:now.getTime(), status:'active'
     });
+    if(advErr) throw advErr;   // before, a failed save still said "recorded"
     toast('✅ Advance recorded','success');
     closeModal('giveAdvanceModal');
     await loadAllData();
@@ -15386,7 +15424,8 @@ async function saveIncentive(){
   if(!name||!amount||!reason){toast('Fill all required fields','error');return;}
   const now=new Date();
   try{
-    await _sb.from('incentives').insert({staff_name:name,amount,reason,given_by:currentUser.name,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime()});
+    const {error} = await _sb.from('incentives').insert({staff_name:name,amount,reason,given_by:currentUser.name,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime()});
+    if(error) throw error;   // before, a failed save still said "recorded"
     toast('✅ Incentive recorded','success');
     closeModal('giveIncentiveModal');
     renderIncentives();
@@ -17064,7 +17103,10 @@ function renderPnL() {
     l.bank !== 'RTO_Internal' && 
     !(l.description && l.description.startsWith('Employee Ledger:'))
   );
-  const totalSpent = realLedger.filter(l=>l.type==='debit').reduce((s,l)=>s+(l.amount||0),0);
+  // Salary is counted under "Salary Paid" only. Pay Salary also saves a "Salary paid to …" money-out entry
+  // (so Cash/Bank balances are right) — before, that entry was ALSO in "Total Spent", so salary was subtracted twice.
+  const _salKeys = new Set(monthSalary.map(x=>x._key));
+  const totalSpent = realLedger.filter(l=>l.type==='debit' && !_salKeys.has(l._key) && !(l.autoEntry && String(l.description||'').startsWith('Salary paid to '))).reduce((s,l)=>s+(l.amount||0),0);
   const totalSalary = monthSalary.reduce((s,x)=>s+(x.amount||0),0);
   // FIX: ospEntry debits are already counted in totalSpent (they have type='debit'). Don't double-count.
   const totalMiscPnL = monthWorks.reduce((s,w)=>s+(w.miscExpense||0),0);
