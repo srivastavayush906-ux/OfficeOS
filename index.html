@@ -2506,7 +2506,7 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
         </div>
         <!-- Salary table -->
         <div id="salTabSalary">
-          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Base Salary</th><th>Advance Deducted</th><th>Net Paid (₹)</th><th>Mode</th><th>Bank</th><th>Paid By</th><th>Date & Time</th><th data-restrict="creator-only"></th></tr></thead><tbody id="salaryBody"></tbody></table></div>
+          <div class="ox"><table class="wt"><thead><tr><th>Staff Name</th><th>Month</th><th>Base Salary</th><th>Advance Deducted</th><th>Net Paid (₹)</th><th>Mode</th><th>Bank</th><th>Paid By</th><th>Date & Time</th><th data-restrict="creator-only"></th></tr></thead><tbody id="salaryBody"></tbody></table></div>
         </div>
         <!-- Advance table -->
         <div id="salTabAdvance" style="display:none;">
@@ -3285,9 +3285,11 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
         <select id="s_bank"><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select>
       </div>
       <div class="field"><label>Note (optional)</label>
-        <input type="text" id="s_note" placeholder="e.g. January salary"/>
+        <input type="text" id="s_note" placeholder="e.g. paid in two parts"/>
       </div>
-      <div class="field"><label>Date *</label><input type="date" id="s_date" onchange="salaryStaffChange()"/></div>
+      <div class="field"><label>Date paid *</label><input type="date" id="s_date" onchange="salaryStaffChange()"/></div>
+      <div class="field"><label>Salary for month *</label><select id="s_month" onchange="salaryStaffChange()"></select>
+        <div id="s_month_hint" style="font-size:.74rem;margin-top:4px;color:var(--gray);"></div></div>
     </div>
     <div class="md-foot">
       <button class="btn btn-gray" onclick="closeModal('addSalaryModal')">Cancel</button>
@@ -3314,7 +3316,16 @@ body:not(.is-creator) [data-restrict="creator-only"]{display:none!important;}
         <input type="number" id="adv_amount" min="0" placeholder="₹ amount" oninput="advAmtCheck()"/>
         <div id="adv_amt_hint" style="font-size:.75rem;margin-top:4px;color:#b45309;display:none;">ℹ️ More than one month's base salary — allowed</div>
       </div>
-      <div class="field"><label>Repayment Plan *</label>
+      <div id="adv_running" style="display:none;grid-column:1/-1;background:#fff7ed;border:1.5px solid #fdba74;border-radius:10px;padding:10px 12px;font-size:.82rem;">
+        <div id="adv_running_txt" style="font-weight:700;color:#9a3412;"></div>
+        <label style="display:flex;gap:7px;align-items:center;margin-top:8px;font-weight:700;cursor:pointer;"><input type="checkbox" id="adv_join" checked onchange="advJoinChange()" style="width:auto;"> Add this to his running advance (one monthly cut)</label>
+        <div id="adv_join_fields" style="margin-top:8px;">
+          <label style="font-size:.76rem;font-weight:700;color:var(--gray);">Monthly cut for all his advance together (₹) *</label>
+          <input type="number" id="adv_join_monthly" min="0" oninput="advJoinPreview()" style="margin-top:3px;"/>
+          <div id="adv_join_after" style="margin-top:5px;font-weight:700;color:#166534;"></div>
+        </div>
+      </div>
+      <div class="field" id="adv_repay_field"><label>Repayment Plan *</label>
         <select id="adv_repay_type" onchange="advRepayChange()">
           <option value="monthly">Fixed monthly deduction</option>
           <option value="lumpsum">Lump sum (next salary)</option>
@@ -15248,19 +15259,29 @@ function salaryStaffChange() {
   const staff = allStaff.find(s=>s.name===staffName);
   const base = staff?.baseSalary || 0;
 
-  // Absent deduction for the month of the chosen date
-  const now = _staffPayDate('s_date');
+  // Absent deduction for the month this salary is for
+  const mSel = document.getElementById('s_month');
+  if(staffName && staffName!==_salLastName && mSel){ mSel.value = salaryDefaultMonth(staffName); }
+  _salLastName = staffName;
+  const ym = mSel?.value || _ymKey(new Date().getFullYear(), new Date().getMonth());
+  const [_sy, _sm] = ym.split('-').map(Number);
+  const now = new Date(_sy, _sm-1, 1);
+  const hint = document.getElementById('s_month_hint');
+  if(hint){
+    const paidSame = allSalary.filter(r=>r.employeeName===staffName && salaryMonthOf(r)===ym);
+    const paidAll = allSalary.filter(r=>r.employeeName===staffName).map(salaryMonthOf).sort();
+    hint.innerHTML = !staffName ? '' : paidSame.length
+      ? `<span style="color:var(--r);font-weight:700;">⚠️ Already paid for ${ymLabel(ym)}: ${paidSame.map(r=>inr(r.amount||0)+' on '+esc(r.date||'')).join(', ')}</span>`
+      : paidAll.length ? `Last salary was for ${ymLabel(paidAll[paidAll.length-1])}` : 'No salary paid yet';
+  }
   const absent = base && staff?._key
     ? calcAbsentDeduction(staff._key, base, now.getFullYear(), now.getMonth())
     : { absentDays:0, deduction:0, attendedDays:0, daysInMonth:30, dailyRate:0 };
 
-  // Advance deduction
-  const pendingAdv = (window._allAdvances||[])
-    .filter(a=>a.staffName===staffName && a.status!=='cleared')
-    .reduce((s,a)=>s+(a.remainingAmount||0),0);
-  const advDeduct = (window._allAdvances||[])
-    .filter(a=>a.staffName===staffName && a.status!=='cleared')
-    .reduce((s,a)=>s+(a.monthlyDeduction||0),0);
+  // Advance deduction — one monthly cut, never more than what is left
+  const _ap = staffAdvancePlan(staffName);
+  const pendingAdv = _ap.balance;
+  const advDeduct = _ap.deduction;
 
   const net = Math.max(0, base - absent.deduction - advDeduct);
 
@@ -15279,10 +15300,35 @@ function salaryStaffChange() {
   }
 
   document.getElementById('s_net_display').textContent = base ? inr(net) : '—';
-  if(base && !document.getElementById('s_amount').value) document.getElementById('s_amount').value = net;
+  const amtEl = document.getElementById('s_amount');
+  if(base && (!amtEl.value || Number(amtEl.value)===_salAutoAmt)){ amtEl.value = net; _salAutoAmt = net; }
 }
 function salNetHint(){}
 
+// ── Which month a salary is for (saved with the record; old records fall back to the month it was paid) ──
+function salaryMonthOf(r){
+  try{ const m = JSON.parse(r.receiptUrls||'{}').salary_month; if(m) return m; }catch(e){}
+  const d = new Date(Number(r.timestamp)||0); return _ymKey(d.getFullYear(), d.getMonth());
+}
+function ymLabel(ym){ const [y,m] = String(ym).split('-').map(Number); return new Date(y, m-1, 1).toLocaleString('en-IN',{month:'short', year:'numeric'}); }
+function fillSalaryMonths(){
+  const sel = document.getElementById('s_month'); if(!sel) return;
+  const now = new Date(), opts = [];
+  for(let i=-1;i<12;i++){ const d = new Date(now.getFullYear(), now.getMonth()-i, 1); const k=_ymKey(d.getFullYear(), d.getMonth()); opts.push(`<option value="${k}">${d.toLocaleString('en-IN',{month:'long', year:'numeric'})}</option>`); }
+  sel.innerHTML = opts.join('');
+  sel.value = _ymKey(now.getFullYear(), now.getMonth());
+}
+// default: the month after the last one paid to this person (or this month if none)
+function salaryDefaultMonth(name){
+  const paid = allSalary.filter(r=>r.employeeName===name).map(salaryMonthOf).sort();
+  const now = new Date(), cur = _ymKey(now.getFullYear(), now.getMonth());
+  if(!paid.length) return cur;
+  const [y,m] = paid[paid.length-1].split('-').map(Number);
+  const next = _ymKey(y, m);   // m is 1-based here, so this is the following month
+  const sel = document.getElementById('s_month');
+  return sel && [...sel.options].some(o=>o.value===next) && next <= cur ? next : cur;
+}
+let _salAutoAmt = null, _salLastName = '';
 function showAddSalary(){
   populateSalarySelects();
   document.getElementById('s_name').value='';
@@ -15292,6 +15338,8 @@ function showAddSalary(){
   document.getElementById('s_advance_display').textContent='₹0';
   const abEl=document.getElementById('s_absent_display');if(abEl){abEl.textContent='₹0';abEl.style.color='';}
   document.getElementById('s_net_display').textContent='—';
+  fillSalaryMonths(); _salAutoAmt = null; _salLastName = '';
+  const mh=document.getElementById('s_month_hint'); if(mh) mh.textContent='';
   _setTodayDate('s_date');
   salModeChange();
   openModal('addSalaryModal');
@@ -15307,14 +15355,18 @@ async function saveSalary(){
   if(!name||!amount||isNaN(amount)){toast('Fill all required fields','error');return;}
   const staff = allStaff.find(s=>s.name===name);
   const base = staff?.baseSalary||0;
-  // Absent-based deduction for the month of the chosen date
   const now = _staffPayDate('s_date');
+  // Absent deduction for the month this salary is for
+  const salMonth = document.getElementById('s_month')?.value || _ymKey(now.getFullYear(), now.getMonth());
+  const [_smy, _smm] = salMonth.split('-').map(Number);
+  const already = allSalary.filter(r=>r.employeeName===name && salaryMonthOf(r)===salMonth);
+  if(already.length && !confirm(`${name} was already paid salary for ${ymLabel(salMonth)} (${already.map(r=>inr(r.amount||0)+' on '+r.date).join(', ')}).\n\nPay again for ${ymLabel(salMonth)}?`)) return;
   const absentInfo = base && staff?._key
-    ? calcAbsentDeduction(staff._key, base, now.getFullYear(), now.getMonth())
+    ? calcAbsentDeduction(staff._key, base, _smy, _smm-1)
     : { absentDays:0, deduction:0 };
-  // Advance deduction
-  const pendingAdvances = (window._allAdvances||[]).filter(a=>a.staffName===name&&a.status!=='cleared');
-  const deduction = pendingAdvances.reduce((s,a)=>s+(a.monthlyDeduction||0),0);
+  // Advance deduction — one monthly cut, never more than what is left
+  const advPlan = staffAdvancePlan(name);
+  const deduction = advPlan.deduction;
   try{
     const {error: salErr} = await _sb.from('ledger').insert(toSnake({
       employeeName: name, amount, mode, bank,
@@ -15324,18 +15376,27 @@ async function saveSalary(){
       advanceDeduction: deduction,
       absentDeduction: absentInfo.deduction,
       salaryNote: note,
-      description: `Salary record: ${name}${note?' — '+note:''}`,
+      receiptUrls: JSON.stringify({salary_month: salMonth}),
+      description: `Salary record: ${name} — ${ymLabel(salMonth)}${note?' — '+note:''}`,
       by: currentUser.name,
       type: 'salary'
     }));
     if(salErr) throw salErr;   // before, a failed save still said "recorded"
-    await _sb.from('ledger').insert({bank,type:'debit',amount,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime(),work_ref:'',description:`Salary paid to ${name}${note?' — '+note:''}`,by:currentUser.name,auto_entry:true});
-    // Reduce pending advance remaining amounts
-    for(const adv of pendingAdvances){
-      if((adv.monthlyDeduction||0)>0){
-        const newRemaining = Math.max(0,(adv.remainingAmount||0)-(adv.monthlyDeduction||0));
-        await _sb.from('advances').update({remaining_amount:newRemaining, status:newRemaining<=0?'cleared':'active'}).eq('id',adv._key);
+    await _sb.from('ledger').insert({bank,type:'debit',amount,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime(),work_ref:'',description:`Salary paid to ${name} — ${ymLabel(salMonth)}${note?' — '+note:''}`,by:currentUser.name,auto_entry:true});
+    // Reduce advance balances (oldest first). When an advance is fully repaid, its monthly cut moves to the
+    // next one still running, so the same cut (e.g. ₹3,000) carries on until everything is repaid.
+    let carry = 0;
+    for(const {a, newRemaining} of advPlan.updates){
+      const upd = {remaining_amount:newRemaining, status:newRemaining<=0?'cleared':'active'};
+      if(newRemaining<=0 && a.repayType!=='lumpsum' && (Number(a.monthlyDeduction)||0)>0){
+        const stillRunning = advPlan.pool.some(o=>o._key!==a._key && (Number(o.remainingAmount)||0)-(advPlan.take.get(o._key)||0)>0);
+        if(stillRunning){ carry += Number(a.monthlyDeduction)||0; upd.monthly_deduction = 0; upd.custom_note = `Was ${inr(Number(a.monthlyDeduction)||0)}/month — moved to the next advance`; }
       }
+      await _sb.from('advances').update(upd).eq('id',a._key);
+    }
+    if(carry){
+      const next = advPlan.pool.find(o=>(Number(o.remainingAmount)||0)-(advPlan.take.get(o._key)||0)>0);
+      if(next) await _sb.from('advances').update({monthly_deduction:(Number(next.monthlyDeduction)||0)+carry}).eq('id', next._key);
     }
     toast('✅ Salary recorded!','success');
     closeModal('addSalaryModal');
@@ -15347,10 +15408,11 @@ async function saveSalary(){
 function renderSalary(){
   const tbody=document.getElementById('salaryBody');
   if(tbody){
-    if(!allSalary.length){tbody.innerHTML='<tr><td colspan="8" class="nd">No salary records yet</td></tr>';}
+    if(!allSalary.length){tbody.innerHTML='<tr><td colspan="10" class="nd">No salary records yet</td></tr>';}
     else{tbody.innerHTML=allSalary.map(s=>`<tr>
       <td><strong>${esc(s.employeeName||'—')}</strong></td>
-      <td style="font-size:.8rem;color:var(--gray);">${s.baseSalary?inr(s.baseSalary):'—'}</td>
+      <td style="font-weight:700;font-size:.82rem;white-space:nowrap;">${ymLabel(salaryMonthOf(s))}</td>
+      <td style="font-size:.8rem;color:var(--gray);">${s.baseSalary?inr(s.baseSalary):'—'}${s.absentDeduction?'<br/><span style="color:var(--r);font-size:.74rem;">absent −'+inr(s.absentDeduction)+'</span>':''}</td>
       <td style="color:var(--r);font-size:.82rem;">${s.advanceDeduction?'−'+inr(s.advanceDeduction):'—'}</td>
       <td style="font-weight:800;color:var(--g);">${inr(s.amount||0)}</td>
       <td><span class="badge ${s.mode==='Cash'?'by':'bb'}">${s.mode==='Cash'?'💵 Cash':'📱 UPI'}</span></td>
@@ -15371,9 +15433,9 @@ function renderStaffSalaryCards(){
     const base = s.baseSalary||0;
     const now = new Date();
     const absent = base && s._key ? calcAbsentDeduction(s._key, base, now.getFullYear(), now.getMonth()) : {absentDays:0,deduction:0,attendedDays:0,daysInMonth:30,dailyRate:0};
-    const advances = (window._allAdvances||[]).filter(a=>a.staffName===s.name&&a.status!=='cleared');
-    const pendingAdv = advances.reduce((t,a)=>t+(a.remainingAmount||0),0);
-    const advDeduct = advances.reduce((t,a)=>t+(a.monthlyDeduction||0),0);
+    const _ap = staffAdvancePlan(s.name);
+    const pendingAdv = _ap.balance;
+    const advDeduct = _ap.deduction;
     const net = Math.max(0, base - absent.deduction - advDeduct);
     return `<div style="background:#fff;border-radius:12px;border:1.5px solid var(--grayb);padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;box-shadow:var(--shadow-sm);">
       <div><div style="font-weight:800;font-size:.95rem;">${esc(s.name)}</div><div style="font-size:.75rem;color:var(--gray);text-transform:uppercase;">${s.role}</div></div>
@@ -15454,10 +15516,57 @@ async function saveAbsentDays(){
 }
 
 // ── Advance ──
+// ── One monthly cut for all of a person's advances ──
+// A new advance can be ADDED to the running one: it is saved as its own line ("joined", ₹0/month of its own)
+// and the person's monthly cut stays one number (e.g. ₹3,000) until everything is repaid.
+// The cut is taken oldest advance first and never more than what is left.
+function staffAdvancePlan(name){
+  const num = v => Number(v)||0;
+  const active = (window._allAdvances||[]).filter(a=>a.staffName===name && a.status!=='cleared' && num(a.remainingAmount)>0)
+    .sort((a,b)=>num(a.timestamp)-num(b.timestamp));
+  const pool = active.filter(a=>a.repayType!=='custom');           // custom plans are handled by hand
+  const balance = active.reduce((t,a)=>t+num(a.remainingAmount),0);
+  const monthly = pool.reduce((t,a)=>t+num(a.monthlyDeduction),0);
+  const runningMonthly = pool.filter(a=>a.repayType==='monthly'||a.repayType==='joined').reduce((t,a)=>t+num(a.monthlyDeduction),0);
+  const deduction = Math.min(monthly, pool.reduce((t,a)=>t+num(a.remainingAmount),0));
+  const take = new Map(pool.map(a=>[a._key,0])); let left = deduction;
+  pool.forEach(a=>{ const t = Math.min(num(a.monthlyDeduction), num(a.remainingAmount), left); take.set(a._key, t); left -= t; });
+  pool.forEach(a=>{ if(left<=0) return; const room = num(a.remainingAmount)-take.get(a._key); const t = Math.min(room, left); take.set(a._key, take.get(a._key)+t); left -= t; });
+  const updates = pool.filter(a=>take.get(a._key)>0).map(a=>({a, newRemaining: Math.max(0, num(a.remainingAmount)-take.get(a._key))}));
+  return {active, pool, balance, monthly, runningMonthly, deduction, updates, take};
+}
 function advStaffChange(){
   const name = document.getElementById('adv_name').value;
   const staff = allStaff.find(s=>s.name===name);
   document.getElementById('adv_base_display').textContent = staff?.baseSalary ? inr(staff.baseSalary) : '—';
+  const plan = name ? staffAdvancePlan(name) : null;
+  const box = document.getElementById('adv_running');
+  if(plan && plan.runningMonthly > 0){
+    document.getElementById('adv_running_txt').textContent = `${name} still has ${inr(plan.balance)} advance to repay — cut ${inr(plan.runningMonthly)}/month.`;
+    document.getElementById('adv_join').checked = true;
+    document.getElementById('adv_join_monthly').value = plan.runningMonthly;
+    box.style.display = '';
+  } else box.style.display = 'none';
+  advJoinChange();
+}
+function advJoined(){ return document.getElementById('adv_running').style.display!=='none' && document.getElementById('adv_join').checked; }
+function advJoinChange(){
+  const j = advJoined();
+  document.getElementById('adv_join_fields').style.display = j ? '' : 'none';
+  document.getElementById('adv_repay_field').style.display = j ? 'none' : '';
+  if(j){ document.getElementById('adv_monthly_field').style.display='none'; document.getElementById('adv_custom_field').style.display='none'; }
+  else advRepayChange();
+  advJoinPreview();
+}
+function advJoinPreview(){
+  const el = document.getElementById('adv_join_after'); if(!el) return;
+  const name = document.getElementById('adv_name').value;
+  if(!advJoined() || !name){ el.textContent=''; return; }
+  const plan = staffAdvancePlan(name);
+  const amt = parseFloat(document.getElementById('adv_amount').value)||0;
+  const m = parseFloat(document.getElementById('adv_join_monthly').value)||0;
+  const total = plan.balance + amt;
+  el.textContent = m>0 ? `After this: ${inr(total)} to repay at ${inr(m)}/month ≈ ${Math.ceil(total/m)} month${Math.ceil(total/m)===1?'':'s'}` : 'Enter the monthly cut';
 }
 function advAmtCheck(){
   const name = document.getElementById('adv_name').value;
@@ -15466,6 +15575,7 @@ function advAmtCheck(){
   const amt = parseFloat(document.getElementById('adv_amount').value)||0;
   const hint = document.getElementById('adv_amt_hint');
   hint.style.display = (base && amt > base) ? 'block' : 'none';
+  advJoinPreview();
 }
 function advRepayChange(){
   const t = document.getElementById('adv_repay_type').value;
@@ -15481,7 +15591,8 @@ function showGiveAdvance(){
   document.getElementById('adv_base_display').textContent='—';
   document.getElementById('adv_amt_hint').style.display='none';
   _setTodayDate('adv_date'); _resetStaffPayMode('adv');
-  advRepayChange();
+  document.getElementById('adv_running').style.display='none';
+  advJoinChange();
   openModal('giveAdvanceModal');
 }
 async function saveAdvance(){
@@ -15493,19 +15604,38 @@ async function saveAdvance(){
   if(!name||!amount||isNaN(amount)){toast('Fill all required fields','error');return;}
   const pay = _staffPayMode('adv');
   if(pay.mode==='Bank' && !pay.bank){ toast('Select which bank the advance was paid from','error'); return; }
-  const staff = allStaff.find(s=>s.name===name);
-  const base = staff?.baseSalary||0;
+  const joined = advJoined();
+  const joinMonthly = parseFloat(document.getElementById('adv_join_monthly').value);
+  if(joined && (isNaN(joinMonthly) || joinMonthly<=0)){ toast('Enter the monthly cut for all his advance together','error'); return; }
   const now = _staffPayDate('adv_date');
   try{
-    const {error: advErr} = await _sb.from('advances').insert({
+    const planBefore = joined ? staffAdvancePlan(name) : null;
+    const {error: advErr} = await _sb.from('advances').insert(joined ? {
+      staff_name:name, amount, remaining_amount:amount,
+      repay_type:'joined', monthly_deduction:0,
+      custom_note:'Added to running advance', given_by:currentUser.name,
+      date:now.toLocaleDateString('en-IN'), timestamp:now.getTime(), status:'active'
+    } : {
       staff_name:name, amount, remaining_amount:amount,
       repay_type:repayType, monthly_deduction:monthly,
       custom_note:customNote, given_by:currentUser.name,
       date:now.toLocaleDateString('en-IN'), timestamp:now.getTime(), status:'active'
     });
     if(advErr) throw advErr;   // before, a failed save still said "recorded"
+    if(joined && joinMonthly !== planBefore.runningMonthly){
+      // the monthly cut was changed: change it on his running advance (oldest first)
+      const holders = planBefore.pool.filter(a=>a.repayType==='monthly'||a.repayType==='joined');
+      let diff = joinMonthly - planBefore.runningMonthly;
+      for(const h of holders){
+        if(!diff) break;
+        const cur = Number(h.monthlyDeduction)||0;
+        const nv = diff>0 ? cur+diff : Math.max(0, cur+diff);
+        diff -= (nv-cur);
+        const {error: e3} = await _sb.from('advances').update({monthly_deduction:nv}).eq('id', h._key); if(e3) throw e3;
+      }
+    }
     if(pay.bank) await _staffLedgerDebit(pay.bank, amount, now, `Advance given to ${name}`);
-    toast(`✅ Advance recorded${pay.bank?' — '+inr(amount)+' out of '+pay.bank:''}`,'success');
+    toast(`✅ Advance recorded${joined?' — added to running advance, cut '+inr(joinMonthly)+'/month':''}${pay.bank?' — '+inr(amount)+' out of '+pay.bank:''}`,'success');
     closeModal('giveAdvanceModal');
     await loadAllData();
     renderAdvances();
@@ -15520,7 +15650,7 @@ async function renderAdvances(){
   tbody.innerHTML = window._allAdvances.map(a=>`<tr>
     <td><strong>${esc(a.staffName)}</strong></td>
     <td style="font-weight:800;color:var(--o);">${inr(a.amount||0)}</td>
-    <td style="font-size:.8rem;">${a.repayType==='monthly'?`₹${(a.monthlyDeduction||0).toLocaleString('en-IN')}/month`:a.repayType==='lumpsum'?'Lump sum next salary':esc(a.customNote||'Custom')}</td>
+    <td style="font-size:.8rem;">${a.repayType==='joined'?'➕ Added to running advance (same monthly cut)':a.repayType==='monthly'?((a.monthlyDeduction||0)>0||!a.customNote?`₹${(a.monthlyDeduction||0).toLocaleString('en-IN')}/month`:esc(a.customNote)):a.repayType==='lumpsum'?'Lump sum next salary':esc(a.customNote||'Custom')}</td>
     <td style="font-weight:700;color:var(--r);">${inr(a.remainingAmount||0)}</td>
     <td><span class="badge ${a.status==='cleared'?'bg':'bo'}">${a.status==='cleared'?'✅ Cleared':'⏳ Active'}</span></td>
     <td style="font-size:.8rem;">${esc(a.givenBy||'—')}</td>
@@ -15595,6 +15725,14 @@ async function deleteAdvanceRecord(key){
   const {error} = await _sb.from('advances').delete().eq('id', key);
   if(error){ toast('Error: '+error.message,'error'); return; }
   if(pair){ const {error: e2} = await _sb.from('ledger').delete().eq('id', pair._key); if(e2) toast('Advance deleted, but its ledger entry was not: '+e2.message,'error'); }
+  // if this advance carried the monthly cut and other advances are still running with no cut, give the cut to them
+  const cut = Number(a.monthlyDeduction)||0;
+  if(a.status!=='cleared' && cut>0 && a.repayType!=='lumpsum'){
+    const rest = staffAdvancePlan(a.staffName).pool.filter(o=>o._key!==a._key);
+    if(rest.length && !rest.some(o=>(Number(o.monthlyDeduction)||0)>0)){
+      await _sb.from('advances').update({monthly_deduction:cut}).eq('id', rest[0]._key);
+    }
+  }
   await loadAllData();
   auditLog('DELETE_ADVANCE', {staffName: a.staffName, amount: a.amount, remaining: a.remainingAmount, date: a.date});
   toast('🗑️ Advance deleted','success'); renderAdvances();
