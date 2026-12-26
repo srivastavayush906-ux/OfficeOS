@@ -8340,6 +8340,27 @@ function chBankPill(bank){
 }
 
 // ---- Shared ledger builder: works -> Dr, ledger credits -> Cr, manual dues -> Dr ----
+// Statement lines for one work: one per vehicle when the work has several vehicles and the
+// per-vehicle amounts add up to the work's value (an extra "other charges" line covers any gap);
+// otherwise one line for the whole work, as before.
+function stmtWorkLines(w, val){
+  const _lbl = t => (typeof wtLabel==='function' ? wtLabel(t) : (t||''));
+  const whole = [{ vehicles: dedupVeh(w.vehicles||w.vehicle)||'—', typeHtml: wtBadge(w), typeLabel: _lbl(w.workType), amount: val }];
+  let items = []; try{ items = JSON.parse(w.vehicleWorkItems||'[]'); }catch(e){}
+  if(!Array.isArray(items) || items.length < 2) return whole;
+  const amts = items.map(r=>Number(r.rowWorkValue) || ((Number(r.fee)||0)+(Number(r.penalty)||0)) || 0);
+  const sum = amts.reduce((a,b)=>a+b,0);
+  const gap = Math.round((val - sum)*100)/100;
+  if(sum <= 0 || gap < -0.5) return whole;   // per-vehicle amounts not usable
+  const lines = items.map((r,i)=>({
+    vehicles: String(r.vehicle||'').trim().toUpperCase() || '—',
+    typeHtml: `<span class="badge ${wtClasses[r.workType]||'bgr'}">${_lbl(r.workType||w.workType)}</span>`,
+    typeLabel: _lbl(r.workType||w.workType), extras: fmtExtrasShort(r), amount: amts[i]
+  }));
+  if(gap > 0.5) lines.push({ vehicles: 'Other charges', typeHtml: '', typeLabel: '', amount: gap });
+  return lines;
+}
+
 function computeClientLedger(works, manualEntries){
   works = works||[];
   manualEntries = manualEntries||[];
@@ -8367,12 +8388,14 @@ function computeClientLedger(works, manualEntries){
     if(val<=0) return;
     wos.forEach(x=>entries.push({ kind:'credit', isWriteOff:true, ts: chParseDate(x.date), tb: Number(x.ts)||0, date: x.date, bank:'', amount: Number(x.amount)||0,
       linkedKey: w._key, note: x.note||'', by: x.by||'', ref: '#'+w.workNum, parts:[{linkedKey:w._key, amount:Number(x.amount)||0}] }));
-    entries.push({
-      kind:'debit', ts: chParseDate(w.date), tb: Number(w.timestamp)||0, date: w.date,
-      vehicles: dedupVeh(w.vehicles||w.vehicle)||'—', typeHtml: wtBadge(w),
-      typeLabel: (typeof wtLabel==='function'?wtLabel(w.workType):(w.workType||'')),
-      ref: '#'+w.workNum, amount: val, status: w.status, key: w._key
-    });
+    // A work with several vehicles → one statement line per vehicle, each with its own amount
+    const lines = stmtWorkLines(w, val);
+    lines.forEach((ln, i)=>entries.push({
+      kind:'debit', ts: chParseDate(w.date), tb: (Number(w.timestamp)||0) + i/1000, date: w.date,
+      vehicles: ln.vehicles, typeHtml: ln.typeHtml, typeLabel: ln.typeLabel, extras: ln.extras||'',
+      part: lines.length>1 ? (i+1)+'/'+lines.length : '', workTotal: val,
+      ref: '#'+w.workNum, amount: ln.amount, status: w.status, key: w._key
+    }));
   });
 
   // Manual dues -> debit lines (stored amount, consistent with renderDues)
@@ -8516,8 +8539,11 @@ function chLedgerHTML(data, vehFilter, ctx){
     const vf=vehFilter.toUpperCase();
     view=data.entries.filter(e=>e.kind==='debit' && String(e.vehicles).toUpperCase().split(',').map(s=>s.trim()).includes(vf));
     const keysInView=new Set(view.map(e=>e.key));
+    // a work split per vehicle: only that vehicle's share of its payments belongs in this view
+    const _share = {};
+    view.forEach(e=>{ if(e.key && e.workTotal>0) _share[e.key] = (_share[e.key]||0) + e.amount/e.workTotal; });
     view=view.concat(data.entries.filter(e=>e.kind==='credit').map(e=>{
-      const amt = (e.parts||[{linkedKey:e.linkedKey, amount:e.amount}]).filter(p=>p.linkedKey && keysInView.has(p.linkedKey)).reduce((s,p)=>s+p.amount,0);
+      const amt = Math.round((e.parts||[{linkedKey:e.linkedKey, amount:e.amount}]).filter(p=>p.linkedKey && keysInView.has(p.linkedKey)).reduce((s,p)=>s+p.amount*Math.min(1, _share[p.linkedKey]!=null?_share[p.linkedKey]:1),0));
       return amt>0 ? {...e, amount: amt} : null;
     }).filter(Boolean));
     view.sort((a,b)=>{const ax=isNaN(a.ts)?Infinity:a.ts,bx=isNaN(b.ts)?Infinity:b.ts;return ax!==bx?ax-bx:(a.tb||0)-(b.tb||0);});
@@ -8543,7 +8569,7 @@ function chLedgerHTML(data, vehFilter, ctx){
       const refHtml = e.ref ? ` <span style="font-family:var(--font-num);font-size:.7rem;color:var(--text3);">${esc(e.ref)}</span>` : '';
       return `<tr ${clickable}>
         <td style="font-size:.78rem;color:var(--text2);white-space:nowrap;">${fmtDate(e.date)}</td>
-        <td style="font-size:.8rem;"><span style="font-weight:700;">${e.isManual?e.vehicles:esc(e.vehicles)}</span> &nbsp;${e.typeHtml}${refHtml}</td>
+        <td style="font-size:.8rem;"><span style="font-weight:700;">${e.isManual?e.vehicles:esc(e.vehicles)}</span> &nbsp;${e.typeHtml}${refHtml}${e.part?` <span style="font-size:.66rem;color:var(--text3);">(${esc(e.part)})</span>`:''}${e.extras?`<div style="font-size:.7rem;color:var(--acc);margin-top:1px;">${esc(e.extras)}</div>`:''}</td>
         <td style="text-align:right;font-family:var(--font-num);font-weight:700;color:var(--r);white-space:nowrap;">${inr(e.amount)}</td>
         <td style="text-align:right;color:var(--text3);">—</td>
         <td style="text-align:right;font-family:var(--font-num);font-weight:700;white-space:nowrap;">${inr(useBal(e))}</td>
@@ -8670,7 +8696,7 @@ function printClientStatement(ctx){
     } else if(e.isManual){
       part = 'Manual entry'+(e.note?' — '+esc(e.note):'');
     } else {
-      part = esc(e.vehicles)+(e.typeLabel?' — '+esc(e.typeLabel):'')+(e.ref?' · '+esc(e.ref):'');
+      part = esc(e.vehicles)+(e.typeLabel?' — '+esc(e.typeLabel):'')+(e.extras?' ('+esc(e.extras)+')':'')+(e.ref?' · '+esc(e.ref):'')+(e.part?' <span style="color:#888;font-size:11px;">['+esc(e.part)+']</span>':'');
     }
     return `<tr>
       <td>${fmtDate(e.date)}</td><td>${part}</td>
@@ -8683,7 +8709,8 @@ function printClientStatement(ctx){
   const w=window.open('','_blank');
   if(!w){toast('Allow pop-ups to print the statement','error');return;}
   w.document.write(`<!doctype html><html><head><title>Statement ${esc(meta.cid)}</title>
-  <style>body{font-family:Arial,sans-serif;padding:24px;color:#1e3a5f;}h1{font-size:18px;margin:0;}
+  <style>@page{size:A4;margin:0;}body{font-family:Arial,sans-serif;padding:14mm 12mm;margin:0;color:#1e3a5f;}h1{font-size:18px;margin:0;}
+  tr{page-break-inside:avoid;}thead{display:table-header-group;}
   .sub{color:#555;font-size:13px;margin:2px 0 16px;}table{width:100%;border-collapse:collapse;font-size:12px;}
   th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;}th{background:#faf7f0;}
   .r{text-align:right;font-variant-numeric:tabular-nums;}tfoot td{font-weight:bold;border-top:2px solid #1e3a5f;}
