@@ -3087,8 +3087,17 @@ body:not(.can-receipt) [data-restrict="receipt"]{display:none!important;}
       </div>
     </div>
     <div class="g2" style="margin-bottom:12px;">
-      <div class="field"><label>Amount Received (₹)</label><input type="number" id="ew_amount" min="0"/></div>
+      <div class="field"><label>Amount Received (₹)</label><input type="number" id="ew_amount" min="0" oninput="ewPayBox()"/></div>
       <div class="field"><label>Work Date *</label><input type="date" id="ew_date"/></div>
+    </div>
+    <div id="ew_payBox" style="display:none;background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+      <div id="ew_payHead" style="font-weight:800;font-size:.84rem;color:#166534;margin-bottom:8px;"></div>
+      <div class="g2">
+        <div class="field"><label>Received in *</label><select id="ewp_mode" onchange="document.getElementById('ewp_bankWrap').style.display=this.value==='Bank'?'':'none'"><option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer / cheque)</option><option value="None">✏️ No new money — just correcting the amount</option></select></div>
+        <div class="field" id="ewp_bankWrap" style="display:none;"><label>Which bank *</label><select id="ewp_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div>
+        <div class="field"><label>Payment date *</label><input type="date" id="ewp_date"/></div>
+        <div class="field"><label>Note <span style="font-weight:400;">(optional)</span></label><input type="text" id="ewp_note" placeholder="e.g. paid at office"/></div>
+      </div>
     </div>
     <div class="field"><label>Notes</label><textarea id="ew_notes"></textarea></div>
     <div class="md-foot">
@@ -3273,9 +3282,13 @@ body:not(.can-receipt) [data-restrict="receipt"]{display:none!important;}
       <div class="field"><label>Advance Deduction (₹)</label>
         <div id="s_advance_display" style="padding:9px 12px;background:#fff7ed;border:1.5px solid #fed7aa;border-radius:9px;font-weight:700;color:#c2410c;font-size:.82rem;">₹0</div>
       </div>
-      <div class="field"><label>Net Payable (₹)</label>
+      <div class="field"><label>🎯 Incentive (with salary)</label>
+        <div id="s_incentive_display" style="padding:9px 12px;background:#f0fdf4;border:1.5px solid #86efac;border-radius:9px;font-weight:700;color:#166534;font-size:.82rem;">₹0</div>
+      </div>
+      <div class="field"><label>Total to pay (₹)</label>
         <div id="s_net_display" style="padding:9px 12px;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:9px;font-weight:800;color:#1d4ed8;font-size:1rem;">—</div>
       </div>
+      <div id="s_breakdown" style="grid-column:1/-1;display:none;background:#f8fafc;border:1.5px dashed #cbd5e1;border-radius:10px;padding:9px 12px;font-size:.8rem;line-height:1.7;"></div>
       <div class="field"><label>Amount Actually Paying (₹) *</label>
         <input type="number" id="s_amount" min="0" placeholder="Enter amount to pay now" oninput="salNetHint()"/>
       </div>
@@ -3393,7 +3406,7 @@ body:not(.can-receipt) [data-restrict="receipt"]{display:none!important;}
     <div class="field"><label>Date *</label><input type="date" id="inc_date"/></div>
     <div class="g2"><div class="field"><label>Paid from *</label>
         <select id="inc_mode" onchange="document.getElementById('inc_bankWrap').style.display=this.value==='Bank'?'':'none'">
-          <option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer)</option><option value="None">— Already paid earlier (no ledger entry)</option>
+          <option value="Salary">➕ Add to salary (paid with that month's salary)</option><option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer)</option><option value="None">— Already paid earlier (no ledger entry)</option>
         </select></div>
       <div class="field" id="inc_bankWrap" style="display:none;"><label>Which bank *</label>
         <select id="inc_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div></div>
@@ -3793,6 +3806,7 @@ function _nlTmpAuth(){ return supabase.createClient(SUPABASE_URL, SUPABASE_ANON_
 // ============================================================
 let currentUser = null;
 let allVehicles = [], allQuotes = [], _vehTableOk = true, _quoteTableOk = true; // vehicle list & quotations
+var _delBusy = new Set();   // records being deleted right now (stops double-tap deletes)
 let allImported = [], expiryShowOld = false, expirySearchQ = ''; // Excel-register records (kept out of allWorks) · Expiry page view state
 let allWorks = [], allStaff = [], allLedger = [], allSalary = [], allFollowups = [], allCash = [], allAttendance = [];
 let currentLedgerBank = 'HDFC';
@@ -5814,7 +5828,7 @@ function _xDate(cls, ph) {
 }
 
 function vwTypeChange(el, forcedVal) {
-  const row = el.closest('.vw-row');
+  const row = el.closest('.vw-row, .ew-vw-row');
   if(!row) return;
   const val = forcedVal !== undefined ? forcedVal : el.value;
   const extras = row.querySelector('.wtype-extras');
@@ -6530,9 +6544,11 @@ async function deleteWork(key) {
   if(!currentUser || (currentUser.role !== 'owner' && currentUser.role !== 'creator')) { toast('Only owner can delete works','error'); return; }
   const w = allWorks.find(x=>x._key===key);
   if(!w) return;
+  if(_delBusy.has('work:'+key)){ toast('Already deleting, please wait…','warn'); return; }
   if(!confirm('Delete Work #'+w.workNum+' for '+(w.ownerName||w.clientName)+'?\nThis will also delete all related ledger entries. Cannot be undone.')) return;
 
   requirePermSlip('Delete Work #'+w.workNum+' — '+(w.ownerName||w.clientName), async (reason, slipUrl) => {
+    if(!_delStart('work:'+key)) return;
     try {
       await auditLog('DELETE_WORK', {
         workNum: w.workNum, clientName: w.clientName, ownerName: w.ownerName,
@@ -6550,8 +6566,9 @@ async function deleteWork(key) {
         const {error: ldErr} = await _sb.from('ledger').delete().in('id', ledgerRows.map(r=>r.id));
         if(ldErr) throw ldErr;
       }
-      const {error: wdErr} = await _sb.from('works').delete().eq('id', key);
+      const {data: wdRows, error: wdErr} = await _sb.from('works').delete().eq('id', key).select('id');
       if(wdErr) throw new Error('Its ledger entries were removed but the work was NOT deleted ('+wdErr.message+') — tell the creator');
+      if(!wdRows || !wdRows.length){ toast('Work #'+w.workNum+' was already deleted','warn'); await loadAllData(); renderWorkTable(); return; }
       await _giveBackExcess(w);
       toast('Work #'+w.workNum+' deleted','success');
       await loadAllData(); renderDashboard();
@@ -6561,6 +6578,7 @@ async function deleteWork(key) {
         else if(activePage.id==='page-verification') renderVerification();
       }
     } catch(e) { toast('Error: '+e.message,'error'); }
+    finally { _delEnd('work:'+key); }
   });
 }
 
@@ -10054,12 +10072,15 @@ async function saveMdUpdate(){
       txt.value = (empty && !focused()) ? '' : `${parts[0]||'dd'}/${parts[1]||'mm'}/${parts[2]||'yyyy'}`;
       if(focused()) { try { txt.setSelectionRange(RANGES[seg][0], RANGES[seg][1]); } catch(e){} }
     };
-    const sync = () => { fromNative(); txt.disabled = inp.disabled; btn.disabled = inp.disabled; txt.style.borderColor = ''; render(); };
+    const sync = () => { fromNative(); txt.disabled = inp.disabled; btn.disabled = inp.disabled; txt.style.borderColor = '';
+      // the page shows/hides the original box with style.display → do the same for the whole DD/MM box
+      wrap.style.display = inp.style.display === 'none' ? 'none' : ''; txt.style.display = '';
+      render(); };
     Object.defineProperty(inp, 'value', { configurable: true,
       get(){ return desc.get.call(inp); },
       set(v){ desc.set.call(inp, v); sync(); } });
     sync();
-    new MutationObserver(sync).observe(inp, {attributes:true, attributeFilter:['disabled','value']});
+    new MutationObserver(sync).observe(inp, {attributes:true, attributeFilter:['disabled','value','style']});
 
     const say = (m) => { try { toast(m,'warn'); } catch(e){} };
     // complete & valid → write to the real date box (fires its change handlers)
@@ -12193,7 +12214,7 @@ function ewMakeRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0, orig=nul
   row.innerHTML = `
     <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;margin-bottom:6px;">
       <input type="text" class="ew-vehicle" value="${vehicle}" placeholder="UP32AB1234" style="text-transform:uppercase;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:var(--rads);font-size:.86rem;width:100%;background:#fff;" oninput="this.value=this.value.toUpperCase()"/>
-      <select class="ew-wtype" style="padding:8px 10px;border:1.5px solid var(--grayb);border-radius:var(--rads);font-size:.86rem;width:100%;background:#fff;">
+      <select class="ew-wtype" onchange="vwTypeChange(this)" style="padding:8px 10px;border:1.5px solid var(--grayb);border-radius:var(--rads);font-size:.86rem;width:100%;background:#fff;">
         <option value="">— Type —</option>${opts}
       </select>
       <button class="btn btn-sm btn-outline" style="color:var(--r);padding:8px 10px;" onclick="this.closest('.ew-vw-row').remove();ewCalcTotal()">✕</button>
@@ -12202,8 +12223,49 @@ function ewMakeRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0, orig=nul
       <input type="number" class="ew-fee" value="${fee||''}" placeholder="Fee ₹" min="0" style="flex:1;padding:7px 9px;border:1.5px solid #bbf7d0;border-radius:8px;font-size:.82rem;background:#f0fdf4;font-weight:700;text-align:right;" oninput="ewCalcTotal()" title="Government Fee"/>
       <input type="number" class="ew-penalty" value="${penalty||''}" placeholder="Penalty ₹" min="0" style="flex:1;padding:7px 9px;border:1.5px solid #fecaca;border-radius:8px;font-size:.82rem;background:#fff5f5;font-weight:700;text-align:right;" oninput="ewCalcTotal()" title="Penalty Amount"/>
       <input type="hidden" class="ew-rowval" value="${rowVal||fee+penalty||0}"/>
-    </div>`;
+    </div>
+    <div class="wtype-extras" style="margin-top:6px;"></div>`;
+  // show this type's sub-type fields (permit type, VLTD type, …) filled with the saved values
+  if(workType){ const sel = row.querySelector('.ew-wtype'); setTimeout(()=>{ vwTypeChange(sel); ewFillExtras(row, orig||{}); }, 0); }
   return row;
+}
+// sub-type fields: key in the saved row → field class(es) (same names New Work uses)
+const EW_EX_CLS = {sellerName:['x-seller-name'], sellerMob:['x-seller-mob'], buyerName:['x-buyer-name'], buyerMob:['x-buyer-mob'],
+  addrChange:['x-addr-change'], nocPurpose:['x-noc-purpose'], nocPerson:['x-noc-person'], district:['x-district','x-noc-district'],
+  state:['x-state','x-noc-state'], nocRto:['x-noc-rto'], conversionType:['x-conversion-type'], hypType:['x-hyp-type'],
+  altChassis:['x-alt-chassis'], altEngine:['x-alt-engine'], altBody:['x-alt-body'], fitnessType:['x-fitness-type'],
+  permitType:['x-permit-type'], permitNationalSub:['x-permit-national-sub'], permitNewCat:['x-permit-new-cat'],
+  tradeType:['x-trade-type'], tradeOldNumber:['x-trade-old-number'], tradeOldExpiry:['x-trade-old-expiry'],
+  challanNo:['x-challan-no'], challanDate:['x-challan-date'], challanType:['x-challan-type'], challanPosition:['x-challan-position'],
+  challanAmount:['x-challan-amount'], challanDistrict:['x-challan-district'], insPolicy:['x-ins-policy'], insCompany:['x-ins-company'],
+  insType:['x-ins-type'], insTransferTo:['x-ins-transfer-to'], insValidity:['x-ins-validity'], roadTaxType:['x-roadtax-type'],
+  roadTaxPosition:['x-roadtax-position'], roadTaxDistrict:['x-roadtax-district'], dlSubtype:['x-dl-subtype'], dlLicNo:['x-dl-licno'],
+  othersSpec:['x-others-spec'], vltdType:['x-vltd-type'], expiryDate:['x-expiry'], expiryState:['x-expiry-state'], expiryNational:['x-expiry-national']};
+async function ewFillExtras(row, o){
+  const wait = ms => new Promise(r=>setTimeout(r, ms));
+  await wait(60);   // New Work's field wiring is attached a moment after the fields are drawn
+  const legacy = {sellerName:o.transferFrom, buyerName:o.transferTo, othersSpec:o.othersSpecify, dlSubtype:o.dlLicenseType};
+  const val = k => (o[k]!==undefined && o[k]!=='' && o[k]!==null) ? o[k] : legacy[k];
+  const set = k => {
+    const v = val(k); if(v===undefined || v===null || v==='' || v===false) return false;
+    for(const c of EW_EX_CLS[k]){ const el = row.querySelector('.'+c); if(!el) continue;
+      if(el.type==='checkbox') el.checked = !!v; else el.value = v;
+      el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); return true; }
+    return false;
+  };
+  Object.keys(EW_EX_CLS).forEach(k=>{ if(!['permitNationalSub','permitNewCat','tradeOldNumber','tradeOldExpiry'].includes(k)) set(k); });
+  if(val('permitType')){ await wait(70); if(set('permitNationalSub')){ await wait(70); set('permitNewCat'); } }
+  if(val('tradeType')){ await wait(70); set('tradeOldNumber'); set('tradeOldExpiry'); }
+}
+// the sub-type values currently shown in an Edit Work row (only fields that are on screen)
+function ewShownExtras(row){
+  const all = getRowExtras(row), out = {};
+  Object.keys(EW_EX_CLS).forEach(k=>{ if(EW_EX_CLS[k].some(c=>row.querySelector('.'+c))) out[k] = all[k]; });
+  if('othersSpec' in out) out.othersSpecify = out.othersSpec;
+  if('dlSubtype' in out) out.dlLicenseType = out.dlSubtype;
+  if('sellerName' in out) out.transferFrom = out.sellerName;
+  if('buyerName' in out) out.transferTo = out.buyerName;
+  return out;
 }
 
 function ewAddVWRow(vehicle='', workType='', rowVal=0, fee=0, penalty=0, orig=null) {
@@ -12237,10 +12299,11 @@ function ewGetRows() {
     };
     let orig = {};
     try { orig = JSON.parse(row.dataset.orig||'{}') || {}; } catch(e){}
-    // Keep the row's other details (permit type, DL subtype, seller/buyer…) unless the type was changed
-    // type changed on the SAME vehicle → still keep its chassis/engine (were lost)
-    return (orig.workType && orig.workType === base.workType) ? {...orig, ...base}
-      : (orig.vehicle && normVeh(orig.vehicle)===normVeh(base.vehicle) ? {...base, chassisLast5: orig.chassisLast5||'', engineLast5: orig.engineLast5||''} : base);
+    // Keep the row's other details (permit type, DL subtype, seller/buyer…) unless the type was changed;
+    // sub-type fields edited on screen win. Type changed on the SAME vehicle → still keep its chassis/engine.
+    const shown = ewShownExtras(row);
+    return (orig.workType && orig.workType === base.workType) ? {...orig, ...shown, ...base}
+      : (orig.vehicle && normVeh(orig.vehicle)===normVeh(base.vehicle) ? {...base, ...shown, chassisLast5: orig.chassisLast5||'', engineLast5: orig.engineLast5||''} : {...base, ...shown});
   }).filter(r=>r.vehicle||r.workType);
 }
 
@@ -12296,10 +12359,19 @@ function _doOpenEditWork(w){
   // what the form showed when it opened (save compares against this, not against data refreshed later)
   window._ewLoaded = { key: w._key, paid: Number(w.totalPaid||w.amount||0),
     rowsSum: ewGetRows().reduce((s,r)=>s+(Number(r.rowWorkValue)||0),0) };
+  _payResetMode('ewp'); ewPayBox();
   closeModal('workDetailModal');
   openModal('editWorkModal');
 }
 
+// Amount Received raised in Edit Work → ask how the extra money came (Cash / Bank + date) and record it
+function ewPayBox(){
+  const box = document.getElementById('ew_payBox'); if(!box) return;
+  const L = window._ewLoaded; const amt = parseFloat(document.getElementById('ew_amount').value)||0;
+  const inc = L ? Math.round((amt - L.paid)*100)/100 : 0;
+  box.style.display = inc > 0.5 ? '' : 'none';
+  if(inc > 0.5) document.getElementById('ew_payHead').textContent = `💰 ${inr(inc)} more received — how and when?`;
+}
 function editWorkTypeChange(){}
 function editPayModeChange(){}
 
@@ -12334,8 +12406,16 @@ async function saveEditWork(){
   // Amount Paid untouched → keep the DB value (a payment may have come in meanwhile)
   const _freshPaid = Number(fresh.totalPaid!=null?fresh.totalPaid:fresh.amount)||0;
   const _paidTouched = !_L || Math.abs(amount - _L.paid) > 0.005;
-  const paid = _paidTouched ? amount : _freshPaid;
-  if(_paidTouched && paid > _freshPaid + 0.5){
+  let paid = _paidTouched ? amount : _freshPaid;
+  // money received now (Cash/Bank) → recorded as a real payment after the work is saved
+  let _newPay = null;
+  const _ewpMode = document.getElementById('ewp_mode')?.value || 'None';
+  if(_paidTouched && paid > _freshPaid + 0.5 && _ewpMode !== 'None'){
+    const m = _payReadMode('ewp'); if(!m) return;
+    _newPay = {...m, amount: Math.round((paid - _freshPaid)*100)/100};
+    paid = _freshPaid;            // the payment itself raises Amount Paid (with its Cash/Bank entry)
+  }
+  if(!_newPay && _paidTouched && paid > _freshPaid + 0.5){
     const _rec = Math.max(_freshPaid, _workLedgerCredits(fresh, editingWorkKey));
     if(paid > _rec + 0.5 && !confirm(`Amount Paid ${inr(paid)} is more than the money recorded for this work (${inr(_rec)}).\n\nThis marks the client as paid WITHOUT any Cash/Bank entry.\nTo record money received, press Cancel and use 💰 Receive / Mark Paid.\n\nSave anyway?`)) return;
   }
@@ -12373,6 +12453,19 @@ async function saveEditWork(){
       date: newDate,
       clientId: newClientId
     })).eq('id', editingWorkKey).then(r => { if(r.error) throw r.error; return r; });
+    if(_newPay){
+      const _pd = [];
+      try {
+        await applyDuePayments([{work: {...fresh, _key: editingWorkKey}, amount: _newPay.amount}],
+          {mode: _newPay.mode, bank: _newPay.bank, dateIso: _newPay.dateIso, via: 'editwork',
+           note: ['Edit Work', _newPay.note].filter(Boolean).join(' · '), payerName: ownerName}, _pd);
+      } catch(pe){
+        toast('Work details saved, but the payment of '+inr(_newPay.amount)+' was NOT recorded: '+pe.message+' — use 💰 Receive to add it','error');
+        closeModal('editWorkModal'); await loadAllData(); renderWorkTable(); return;
+      }
+      toast(`Work updated ✅ · ${inr(_newPay.amount)} received (${_newPay.mode==='Bank'?_newPay.bank:'Cash'}, ${_payDateStr(_newPay.dateIso)})`,'success');
+      closeModal('editWorkModal'); await loadAllData(); renderWorkTable(); return;
+    }
     toast('Work updated ✅','success');
     closeModal('editWorkModal');
     await loadAllData();
@@ -12484,6 +12577,19 @@ async function openCloseWork(key){
       <div class="field" style="margin-top:12px;">
         <label>Closing Notes (optional)</label>
         <textarea id="closeNotes" placeholder="Any remarks…" style="min-height:48px;"></textarea>
+      </div>`;
+    // the same details as "Add Details" (expiries, purchases, documents) can be added while closing
+    let _items = []; try { _items = JSON.parse(w.vehicleWorkItems||'[]'); } catch(e){}
+    const _types = [...new Set((_items.length ? _items.map(r=>r.workType) : [w.workType]).filter(Boolean))];
+    let _saved = {}; try { _saved = JSON.parse(w.completionExtras||'{}') || {}; } catch(e){}
+    const _exp = expiryFieldsHtml('cw', _types, w, _saved, false);
+    html += `<div style="margin-top:14px;padding-top:12px;border-top:1.5px dashed var(--grayb);">
+        <div style="font-weight:800;font-size:.86rem;margin-bottom:8px;">📝 Add details while closing <span style="font-weight:400;font-size:.74rem;color:var(--gray);">(optional — same as Add Details)</span></div>
+        ${_exp ? `<div style="font-weight:700;font-size:.8rem;margin-bottom:6px;">⏰ Expiry details</div>${_exp}` : ''}
+        <div id="cwPurchaseFields" style="margin-bottom:10px;">${purchaseFieldsHtml('cw', w, false)}</div>
+        <div class="field"><label>Add Documents (optional)</label>
+          <input type="file" id="cwDocInput" multiple accept="image/*,application/pdf" style="width:100%;padding:8px;border:1.5px solid var(--grayb);border-radius:9px;"/>
+          <div class="hint">📸 Photos auto-compressed. Multiple documents allowed. Saved documents can be viewed but not edited or removed.</div></div>
       </div>`;
     if(sub) { sub.style.display = ''; sub.disabled = false; sub.textContent = '🔒 Close Work'; }
   }
@@ -12667,6 +12773,36 @@ async function completeWork() {
     // the close doesn't change them, so the stale in-memory copy must not overwrite them
     try { const fx = fresh && fresh.completion_extras;
           compExtras = (fx && typeof fx==='object') ? fx : (JSON.parse(fx || w.completionExtras || '{}') || {}); } catch(e){}
+    // details filled in the Close window (same as Add Details): expiries + purchases, then documents
+    const _cwRead = readExpiryFields('cw');
+    const _newPolicy = String(_cwRead.insPolicy||'').trim();
+    if(_newPolicy && _newPolicy !== String(compExtras.insPolicy||'').trim()) {
+      const dup = allWorks.find(x=>{ if(x._key===closeWorkKey) return false; try{ return String((JSON.parse(x.completionExtras||'{}')||{}).insPolicy||'').trim().toLowerCase()===_newPolicy.toLowerCase(); }catch(e){ return false; } });
+      if(dup && !confirm(`⚠️ Policy no. ${_newPolicy} is already saved on Work #${dup.workNum} (${dup.ownerName||dup.clientName}).\n\nSave it on this work too?`)) return;
+    }
+    Object.keys(_cwRead).forEach(k=>{ if(_cwRead[k]) compExtras[k] = _cwRead[k]; });   // only filled boxes; never blanks an earlier value
+    if(document.getElementById('cwPurchaseFields')){
+      const pr = readPurchaseFields('cwPurchaseFields');
+      if(pr.error){ toast(pr.error,'error'); return; }
+      const savedP = (compExtras.purchases && typeof compExtras.purchases==='object') ? compExtras.purchases : {};
+      const pm = mergePurchases(savedP, pr.purchases||{}, false);
+      if(pm.changed){
+        compExtras.purchases = pm.merged;
+        const insP = Object.values(pm.merged).find(p=>p && p.cat==='Insurance' && p.vendor);
+        if(insP && !compExtras.insCompany) compExtras.insCompany = insP.vendor;
+      }
+    }
+    const _cwFiles = [...(document.getElementById('cwDocInput')?.files || [])];
+    let _cwDocs = 0;
+    if(_cwFiles.length){
+      const newDocs = [];
+      for(const file of _cwFiles){
+        const url = await uploadDocToStorage(file, closeWorkKey);
+        if(url) newDocs.push({name:file.name, url, type:file.type, uploadedAt:Date.now(), by:currentUser?.name||''});
+      }
+      if(newDocs.length){ await appendDocsToWork(closeWorkKey, newDocs); _cwDocs = newDocs.length; }
+      else toast('Document upload failed — closing the work without it (add it later with Add Details)','warn');
+    }
     // Pick the most relevant expiry for the legacy expiryDate field
     const expiry = compExtras.insExpiry || compExtras.fitnessExpiry || compExtras.permitExpiry ||
                    compExtras.dlExpiry || compExtras.pucExpiry || compExtras.roadTaxExpiry || '';
@@ -12709,7 +12845,7 @@ async function completeWork() {
     renderWorkTable();
     renderDashboard();
     updateSidebarBadges();
-    toast(isFullyDone ? '🔒 Work closed!' : '⏳ Selected items closed — work still has pending items', 'success');
+    toast((isFullyDone ? '🔒 Work closed!' : '⏳ Selected items closed — work still has pending items') + (_cwDocs ? ` · ${_cwDocs} document${_cwDocs>1?'s':''} added` : ''), 'success');
     // Auto-create expiry follow-up if expiry was set during completion
     if(isFullyDone) {
       const _hasPerDoc = EXPIRY_ITEMS.some(([k])=>compExtras[k]);
@@ -12985,7 +13121,7 @@ async function creatorDeleteLedgerEntry(id) {
       ledgerId: id, bank: entry.bank, type: entry.type, amount: entry.amount,
       date: entry.date, description: entry.description, workRef: entry.workRef
     });
-    { const {error: _dE} = await _sb.from('ledger').delete().eq('id', id); if(_dE) throw _dE; }
+    { const {data: _dR, error: _dE} = await _sb.from('ledger').delete().eq('id', id).select('id'); if(_dE) throw _dE; if(!_dR || !_dR.length) throw new Error('Not deleted — it was already deleted, or your login is not allowed to delete it'); }
     toast('Ledger entry deleted','success');
     await loadAllData();
     renderLedger();
@@ -13276,8 +13412,9 @@ async function deleteManualDue(key) {
   const _m = allManualDues.find(x=>x._key===key);
   const _n = _m ? manualDueUpdates(_m).length : 0;
   if(!confirm('Delete this manual entry?' + (_n ? `\n\nIts ${_n} balance update(s) stay in Cash in Hand / Bank Ledger, because that money really moved.` : ''))) return;
-  const {error} = await _sb.from('manual_dues').delete().eq('id', key);
+  const {data: _mdR, error} = await _sb.from('manual_dues').delete().eq('id', key).select('id');
   if(error){toast('Error: '+error.message,'error');return;}
+  if(!_mdR || !_mdR.length){ toast('This entry was already deleted, or your login is not allowed to delete it — nothing changed','warn'); await loadAllData(); renderDues(); return; }
   if(_m) auditLog('DELETE_MANUAL_DUE', {ownerName: _m.name, phone: _m.phone, clientId: _m.clientId, type: manualDueType(_m), originalAmount: manualDueOriginal(_m), balanceLeft: manualDueBalance(_m), entryDate: _m.date, note: _m.note});
   toast('Manual due deleted','success');
   closeModal('clientDuesModal');
@@ -14138,11 +14275,14 @@ function printReceipt(key) {
     ${w.remainingBalance>0?`<tr><td>Balance Due</td><td style="color:#be123c;font-weight:800;">${inr(w.remainingBalance)}</td></tr>`:''}
     ${excess>0&&(w.workValue||0)>0?`<tr><td>Excess Paid</td><td style="color:#166534;font-weight:800;">+${inr(excess)}</td></tr>`:''}
     <tr><td>Mode</td><td>${payInfo}</td></tr>
-    <tr><td>Status</td><td>
-      <span class="status-badge ${w.status==='done'?'paid':w.status==='partial'?'partial':'unpaid'}">
-        ${w.status==='done'?'✓ Paid / Completed':w.status==='partial'?'⏳ Partially Paid':'⚠ Unpaid / Open'}
-      </span>
-    </td></tr>
+    <tr><td>Status</td><td>${(()=>{
+      // payment status from the money (not from the work's open/closed state)
+      const _due = workDueAmount(w), _pd = Number(w.totalPaid!=null?w.totalPaid:(w.amount||0))||0;
+      const _pay = _due<=0.5 ? (_pd>0||(Number(w.workValue)||0)>0 ? ['paid','✓ Fully Paid'] : ['paid','✓ Nothing due'])
+                 : _pd>0 ? ['partial','⏳ Partially Paid'] : ['unpaid','⚠ Unpaid'];
+      const _work = w.status==='done' ? 'Work completed' : w.status==='pending_verification' ? 'Awaiting verification' : 'Work in progress';
+      return `<span class="status-badge ${_pay[0]}">${_pay[1]}</span> <span style="font-size:11px;color:#64748b;margin-left:4px;">${_work}</span>`;
+    })()}</td></tr>
   </table>
 
   ${w.notes?`<div class="section-title">Notes</div><div style="font-size:12px;color:#555;padding:6px 0;">${esc(w.notes)}</div>`:''}
@@ -14754,7 +14894,7 @@ async function deleteOspEntry(id) {
         workRef: entry?.workRef||'—', spentBy: entry?.spentBy||entry?.by||'—',
         reason: reason||'Owner', permissionSlipUrl: slipUrl||''
       });
-      { const {error: _dE} = await _sb.from('ledger').delete().eq('id', id); if(_dE) throw _dE; }
+      { const {data: _dR, error: _dE} = await _sb.from('ledger').delete().eq('id', id).select('id'); if(_dE) throw _dE; if(!_dR || !_dR.length) throw new Error('Not deleted — it was already deleted, or your login is not allowed to delete it'); }
       toast('Entry deleted ✅','success');
       await loadAllData();   // refresh in-memory ledger so the deleted row disappears
       renderOspHistory();
@@ -15142,12 +15282,14 @@ function _doEditPaymentEntry(entry, meta) {
 }
 
 async function deletePaymentEntry(id) {
+  if(_delBusy.has('pay:'+id)){ toast('Already deleting, please wait…','warn'); return; }
   if(!confirm('Delete this payment entry? This will also reverse any work balance changes.')) return;
   const entry = allLedger.find(l=>l._key===id);
   let meta = {};
   try { meta = JSON.parse(entry?.receiptUrls||'{}'); } catch(e){}
 
   requirePermSlip('Delete Payment — '+(entry?.description||'entry').slice(0,40), async (reason, slipUrl) => {
+    if(!_delStart('pay:'+id)) return;
     try {
       await auditLog('DELETE_PAYMENT', {
         description: entry?.description||'—', amount: entry?.amount||0,
@@ -15159,8 +15301,9 @@ async function deletePaymentEntry(id) {
       const workKey = meta.payment_work_key;
       const entryType = meta.payment_entry_type || entry?.type;
       // delete the ledger row FIRST — if that is refused, the work is left untouched
-      const {error: dErr} = await _sb.from('ledger').delete().eq('id', id);
+      const {data: dRows, error: dErr} = await _sb.from('ledger').delete().eq('id', id).select('id');
       if(dErr) throw dErr;
+      if(!dRows || !dRows.length){ toast('This entry was already deleted — nothing changed','warn'); await loadAllData(); renderPayments(); return; }
       let _warn = '';
       if(workKey && entryType === 'credit' && allWorks.some(x=>x._key===workKey)) {
         const applied = Math.max(0, (Number(entry?.amount)||0) - (Number(meta.payment_bank_charges)||0));
@@ -15177,6 +15320,7 @@ async function deletePaymentEntry(id) {
       toast(_warn ? `⚠️ Entry deleted, but the work's balance was NOT updated (${_warn}) — tell the creator (Recalculate)` : 'Entry deleted ✅', _warn ? 'error' : 'success');
       await loadAllData(); renderPayments();
     } catch(e) { toast('Error: '+e.message,'error'); }
+    finally { _delEnd('pay:'+id); }
   });
 }
 
@@ -15335,7 +15479,7 @@ async function deleteOfficeExp(id) {
   if(!confirm('Delete this expenditure entry?')) return;
   try {
     const _e = allLedger.find(l=>l._key===id) || {};
-    { const {error: _dE} = await _sb.from('ledger').delete().eq('id', id); if(_dE) throw _dE; }
+    { const {data: _dR, error: _dE} = await _sb.from('ledger').delete().eq('id', id).select('id'); if(_dE) throw _dE; if(!_dR || !_dR.length) throw new Error('Not deleted — it was already deleted, or your login is not allowed to delete it'); }
     auditLog('DELETE_OFFICE_EXP', {description:_e.description||'—', amount:_e.amount||0, bank:_e.bank||'—', date:_e.date||'—'});
     toast('Entry deleted','success');
     await loadAllData();
@@ -15605,7 +15749,26 @@ function salaryStaffChange() {
   const pendingAdv = _ap.balance;
   const advDeduct = _ap.deduction;
 
-  const net = _ap.bear!=null ? Math.max(0, _ap.bear - advDeduct) : Math.max(0, base - absent.deduction - advDeduct);
+  // incentives marked "add to salary" (this month or earlier, not yet paid) are added on top
+  const _incDue = staffName ? salaryIncentivesDue(staffName, ym) : [];
+  const incTotal = _incDue.reduce((t,i)=>t+(Number(i.amount)||0),0);
+  const salNet = _ap.bear!=null ? Math.max(0, _ap.bear - advDeduct) : Math.max(0, base - absent.deduction - advDeduct);
+  const net = salNet + incTotal;
+  const incEl = document.getElementById('s_incentive_display');
+  if(incEl) incEl.textContent = incTotal ? `+${inr(incTotal)} (${_incDue.map(i=>inr(i.amount)+(i.reason?' '+i.reason:'')).join(', ')})` : '₹0';
+  const bd = document.getElementById('s_breakdown');
+  if(bd){
+    const apart = staffName ? salaryIncentivesPaidApart(staffName, ym) : [];
+    const rows = [];
+    if(base) rows.push(`Base salary <b>${inr(base)}</b>`);
+    if(absent.deduction) rows.push(`− Absent (${absent.absentDays} day${absent.absentDays>1?'s':''}) <b style="color:var(--r);">${inr(absent.deduction)}</b>`);
+    if(_ap.paidBefore) rows.push(`− Already paid for ${ymLabel(ym)} <b style="color:var(--r);">${inr(_ap.paidBefore)}</b>`);
+    if(advDeduct) rows.push(`− Advance cut <b style="color:var(--r);">${inr(advDeduct)}</b>`);
+    if(incTotal) rows.push(`+ Incentive <b style="color:#16a34a;">${inr(incTotal)}</b>`);
+    bd.innerHTML = staffName && (base || incTotal) ? rows.join('<br/>') + `<div style="border-top:1px solid #cbd5e1;margin-top:4px;padding-top:4px;font-weight:800;color:#1d4ed8;">= Total to pay ${inr(net)}</div>`
+      + (apart.length ? `<div style="font-size:.72rem;color:var(--gray);margin-top:3px;">Also this month, paid separately (not added): ${apart.map(i=>inr(i.amount)+(i.reason?' '+esc(i.reason):'')).join(', ')}</div>` : '') : '';
+    bd.style.display = bd.innerHTML ? '' : 'none';
+  }
 
   document.getElementById('s_base_display').textContent = base
     ? `${inr(base)} (÷${absent.daysInMonth} days = ${inr(absent.dailyRate)}/day)` : '—';
@@ -15623,9 +15786,9 @@ function salaryStaffChange() {
     absentEl.style.color = absent.absentDays > 0 ? 'var(--r)' : '#16a34a';
   }
 
-  document.getElementById('s_net_display').textContent = base ? inr(net) : '—';
+  document.getElementById('s_net_display').textContent = (base || incTotal) ? inr(net) : '—';
   const amtEl = document.getElementById('s_amount');
-  if(base && (!amtEl.value || Number(amtEl.value)===_salAutoAmt)){ amtEl.value = net; _salAutoAmt = net; }
+  if((base || incTotal) && (!amtEl.value || Number(amtEl.value)===_salAutoAmt)){ amtEl.value = net; _salAutoAmt = net; }
 }
 function salNetHint(){}
 
@@ -15694,7 +15857,9 @@ function showAddSalary(){
   _setTodayDate('s_date');
   salModeChange();
   openModal('addSalaryModal');
-  renderAdvances().then(()=>{ if(document.getElementById('s_name')?.value) salaryStaffChange(); }).catch(()=>{});   // fresh advances (other devices)
+  const _ie=document.getElementById('s_incentive_display'); if(_ie) _ie.textContent='₹0';
+  const _bd=document.getElementById('s_breakdown'); if(_bd){ _bd.innerHTML=''; _bd.style.display='none'; }
+  Promise.all([renderAdvances(), loadIncentivesForSalary()]).then(()=>{ if(document.getElementById('s_name')?.value) salaryStaffChange(); }).catch(()=>{});   // fresh advances + incentives (other devices)
 }
 
 async function saveSalary(){
@@ -15723,8 +15888,13 @@ async function saveSalary(){
   if(fr.error){ toast('Could not read advances — try again','error'); return; }
   window._allAdvances = [...(window._allAdvances||[]).filter(a=>a.staffName!==name), ...(fr.data||[]).map(r=>({...r,_key:r.id,staffName:r.staff_name,remainingAmount:r.remaining_amount,monthlyDeduction:r.monthly_deduction,repayType:r.repay_type,customNote:r.custom_note,givenBy:r.given_by}))];
   if(Math.abs(salaryAdvPlan(name, salMonth, base, absentInfo.deduction, 0).deduction - shownCut) > 0.5){ salaryStaffChange(); toast('Advance cut changed since this page opened — check the amount and press Save again','warn'); return; }
+  // incentives marked "add to salary" are paid in this payment
+  await loadIncentivesForSalary();
+  const incDue = salaryIncentivesDue(name, salMonth);
+  const incTotal = incDue.reduce((t,i)=>t+(Number(i.amount)||0),0);
+  if(incTotal && amount < incTotal - 0.5 && !confirm(`${inr(incTotal)} incentive is due with this salary, but you are paying only ${inr(amount)}.\n\nSave anyway? (the incentive will be marked as paid)`)) return;
   // 2nd payment for the same month: no 2nd monthly cut; a cut bigger than the salary only takes what is held back (STAFF-1/2)
-  const advPlan = salaryAdvPlan(name, salMonth, base, absentInfo.deduction, amount);
+  const advPlan = salaryAdvPlan(name, salMonth, base, absentInfo.deduction, Math.max(0, amount - incTotal));
   const deduction = advPlan.deduction;
   try{
     const {data: salRows, error: salErr} = await ledgerInsertSafe(toSnake({
@@ -15735,7 +15905,7 @@ async function saveSalary(){
       advanceDeduction: deduction,
       absentDeduction: absentInfo.deduction,
       salaryNote: note,
-      receiptUrls: JSON.stringify({salary_month: salMonth}),
+      receiptUrls: JSON.stringify(Object.assign({salary_month: salMonth}, incTotal ? {salary_incentive: incTotal, incentive_ids: incDue.map(i=>i.id)} : {})),
       description: `Salary record: ${name} — ${ymLabel(salMonth)}${note?' — '+note:''}`,
       by: currentUser.name,
       type: 'salary'
@@ -15763,9 +15933,15 @@ async function saveSalary(){
       const next = advPlan.pool.find(o=>(Number(o.remainingAmount)||0)-(advPlan.take.get(o._key)||0)>0);
       if(next){ const {error: acErr} = await _sb.from('advances').update({monthly_deduction:(Number(next.monthlyDeduction)||0)+carry}).eq('id', next._key); if(acErr) _advFail = true; }
     }
+    // incentives paid in this salary → mark them, so they are not added again next time
+    if(incDue.length){
+      const sid = salRows && salRows[0] && salRows[0].id;
+      const {data: incUpd, error: incErr} = await _sb.from('incentives').update({paid_in_salary: String(sid||now.getTime())}).in('id', incDue.map(i=>i.id)).select('id');
+      if(incErr || !incUpd || incUpd.length !== incDue.length) toast('⚠️ Salary saved, but the incentive was NOT marked as paid — tell the creator (it may show as due again)','error');
+    }
     if(_advFail) toast('⚠️ Salary saved, but the advance balance was NOT reduced — fix it on Advances (do not pay again)','error');
-    else toast('✅ Salary recorded!','success');
-    auditLog('PAY_SALARY', {staffName: name, amount, bank, month: salMonth, advanceDeduction: deduction});
+    else toast(`✅ Salary recorded!${incTotal?' (includes '+inr(incTotal)+' incentive)':''}`,'success');
+    auditLog('PAY_SALARY', {staffName: name, amount, bank, month: salMonth, advanceDeduction: deduction, incentive: incTotal});
     closeModal('addSalaryModal');
     await loadAllData();
     renderSalary();
@@ -15779,7 +15955,7 @@ function renderSalary(){
     else{tbody.innerHTML=allSalary.map(s=>`<tr>
       <td><strong>${esc(s.employeeName||'—')}</strong></td>
       <td style="font-weight:700;font-size:.82rem;white-space:nowrap;">${ymLabel(salaryMonthOf(s))}</td>
-      <td style="font-size:.8rem;color:var(--gray);">${s.baseSalary?inr(s.baseSalary):'—'}${s.absentDeduction?'<br/><span style="color:var(--r);font-size:.74rem;">absent −'+inr(s.absentDeduction)+'</span>':''}</td>
+      <td style="font-size:.8rem;color:var(--gray);">${s.baseSalary?inr(s.baseSalary):'—'}${s.absentDeduction?'<br/><span style="color:var(--r);font-size:.74rem;">absent −'+inr(s.absentDeduction)+'</span>':''}${_salIncOf(s)?'<br/><span style="color:#16a34a;font-size:.74rem;">incentive +'+inr(_salIncOf(s))+'</span>':''}</td>
       <td style="color:var(--r);font-size:.82rem;">${s.advanceDeduction?'−'+inr(s.advanceDeduction):'—'}</td>
       <td style="font-weight:800;color:var(--g);">${inr(s.amount||0)}</td>
       <td><span class="badge ${s.mode==='Cash'?'by':'bb'}">${s.mode==='Cash'?'💵 Cash':'📱 UPI'}</span></td>
@@ -15926,7 +16102,7 @@ function salaryAdvPlan(name, ym, base, absentDed, amount){
   const _hasMonth = r => { try{ return !!(JSON.parse(r.receiptUrls||'{}')||{}).salary_month; }catch(e){ return false; } };
   const prev = allSalary.filter(r=>r.employeeName===name && _hasMonth(r) && salaryMonthOf(r)===ym);
   const cutBefore = prev.reduce((t,r)=>t+(Number(r.advanceDeduction)||0),0);
-  const paidBefore = prev.reduce((t,r)=>t+(Number(r.amount)||0),0);
+  const paidBefore = prev.reduce((t,r)=>t+Math.max(0,(Number(r.amount)||0) - _salIncOf(r)),0);   // incentive part of a payment is not salary
   const skipMonthly = cutBefore > 0;
   const bear = base ? Math.max(0, base - (absentDed||0) - cutBefore - paidBefore) : null;   // salary still unpaid this month
   let p = staffAdvancePlan(name, ym, {skipMonthly}), capped = false;
@@ -16075,20 +16251,37 @@ async function renderAdvances(){
 }
 
 // ── Incentive ──
-function showGiveIncentive(){populateSalarySelects();document.getElementById('inc_name').value='';document.getElementById('inc_amount').value='';document.getElementById('inc_reason').value='';_setTodayDate('inc_date');_resetStaffPayMode('inc');openModal('giveIncentiveModal');}
+function showGiveIncentive(){populateSalarySelects();document.getElementById('inc_name').value='';document.getElementById('inc_amount').value='';document.getElementById('inc_reason').value='';_setTodayDate('inc_date');_resetStaffPayMode('inc');document.getElementById('inc_mode').value='Salary';openModal('giveIncentiveModal');}
+// ── Incentives paid together with the salary ──
+function _incYm(i){ if(i.salary_month) return i.salary_month; const d = new Date(Number(i.timestamp)||0); return _ymKey(d.getFullYear(), d.getMonth()); }
+// incentives marked "add to salary" for this person, not yet paid, for this month or earlier
+function salaryIncentivesDue(name, ym){
+  return (window._allIncentives||[]).filter(i=>i.staff_name===name && i.pay_with_salary && !i.paid_in_salary && _incYm(i) <= ym);
+}
+// incentives this person got this month that were paid on their own (Cash / Bank / earlier) — shown for information only
+function salaryIncentivesPaidApart(name, ym){
+  return (window._allIncentives||[]).filter(i=>i.staff_name===name && !i.pay_with_salary && _incYm(i) === ym);
+}
+function _salIncOf(r){ try{ return Number((JSON.parse(r.receiptUrls||'{}')||{}).salary_incentive)||0; }catch(e){ return 0; } }
+async function loadIncentivesForSalary(){
+  try{ window._allIncentives = await fetchAll('incentives'); }catch(e){}
+}
 async function saveIncentive(){
   const name=document.getElementById('inc_name').value, amount=parseFloat(document.getElementById('inc_amount').value), reason=document.getElementById('inc_reason').value.trim();
   if(!name||!amount||!reason){toast('Fill all required fields','error');return;}
   const pay = _staffPayMode('inc');
   if(pay.mode==='Bank' && !pay.bank){ toast('Select which bank the incentive was paid from','error'); return; }
   const now=_staffPayDate('inc_date');
+  const withSalary = pay.mode==='Salary';
+  const incYm = _ymKey(now.getFullYear(), now.getMonth());
   try{
-    const {data: incRows, error} = await _sb.from('incentives').insert({staff_name:name,amount,reason,given_by:currentUser.name,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime()}).select('id');
+    const {data: incRows, error} = await _sb.from('incentives').insert(Object.assign({staff_name:name,amount,reason,given_by:currentUser.name,date:now.toLocaleDateString('en-IN'),timestamp:now.getTime()},
+      withSalary ? {pay_with_salary:true, salary_month: incYm} : {})).select('id');
     if(error) throw error;   // before, a failed save still said "recorded"
     // money-out entry; if it fails take the incentive out again (no record without its Cash/Bank entry)
     if(pay.bank){ try{ await _staffLedgerDebit(pay.bank, amount, now, `Incentive paid to ${name}${reason?' — '+reason:''}`); }
       catch(dErr){ const iid = incRows && incRows[0] && incRows[0].id; if(iid) await _sb.from('incentives').delete().eq('id', iid); throw dErr; } }
-    toast(`✅ Incentive recorded${pay.bank?' — '+inr(amount)+' out of '+pay.bank:''}`,'success');
+    toast(withSalary ? `✅ Incentive recorded — ${inr(amount)} will be added to ${name}'s ${ymLabel(incYm)} salary` : `✅ Incentive recorded${pay.bank?' — '+inr(amount)+' out of '+pay.bank:''}`,'success');
     auditLog('GIVE_INCENTIVE', {staffName: name, amount, reason, bank: pay.bank||'—'});
     await loadAllData();
     closeModal('giveIncentiveModal');
@@ -16096,14 +16289,14 @@ async function saveIncentive(){
   }catch(e){toast('Error: '+e.message,'error');}
 }
 async function renderIncentives(){
-  let data=[]; try{ data = await fetchAll('incentives'); }catch(e){}   // paged (was capped at 1000 rows)
+  let data=[]; try{ data = await fetchAll('incentives'); window._allIncentives = data; }catch(e){}   // paged (was capped at 1000 rows)
   const tbody=document.getElementById('incentiveBody');
   if(!tbody) return;
   if(!data.length){tbody.innerHTML='<tr><td colspan="6" class="nd">No incentives recorded</td></tr>';return;}
   tbody.innerHTML=data.map(i=>`<tr>
     <td><strong>${esc(i.staff_name)}</strong></td>
     <td style="font-weight:800;color:var(--g);">${inr(i.amount||0)}</td>
-    <td style="font-size:.82rem;">${esc(i.reason||'—')}</td>
+    <td style="font-size:.82rem;">${esc(i.reason||'—')}${i.pay_with_salary?`<br/><span style="font-size:.72rem;font-weight:700;color:${i.paid_in_salary?'#16a34a':'#c2410c'};">${i.paid_in_salary?'✓ Paid with salary':'💼 With '+ymLabel(_incYm(i))+' salary — not paid yet'}</span>`:''}</td>
     <td style="font-size:.82rem;">${esc(i.given_by||'—')}</td>
     <td style="font-size:.78rem;color:var(--gray);">${esc(i.date||'—')}</td>
     <td data-restrict="creator-only"><button class="btn btn-sm" style="background:var(--r);color:#fff;padding:3px 8px;font-size:.7rem;" onclick="deleteIncentiveRecord('${i.id}')" title="Delete (creator only)">🗑️</button></td>
@@ -16118,8 +16311,10 @@ async function deleteSalaryRecord(key){
   const advBack = Number(r.advanceDeduction)||0;
   if(!confirm(`Delete salary record: ${r.employeeName} ${inr(r.amount||0)} (${r.date})?${pair?`\n\nIts ${inr(pair.amount||0)} payment from ${pair.bank} is removed too.`:''}${advBack?`\n${inr(advBack)} advance deduction is added back to the advance balance.`:''}`)) return;
   try {
-    const {error} = await _sb.from('ledger').delete().eq('id', key); if(error) throw error;
+    const {data: _sdR, error} = await _sb.from('ledger').delete().eq('id', key).select('id'); if(error) throw error;
+    if(!_sdR || !_sdR.length){ toast('This salary record was already deleted — nothing changed','warn'); await loadAllData(); renderSalary(); return; }
     if(pair){ const {error: e2} = await _sb.from('ledger').delete().eq('id', pair._key); if(e2) throw e2; }
+    if(_salIncOf(r)){ const {error: e3} = await _sb.from('incentives').update({paid_in_salary: null}).eq('paid_in_salary', String(key)); if(e3) toast('⚠️ Salary deleted, but its incentive is still marked as paid — fix it on Incentives','error'); }
     if(advBack){   // give the deducted amount back to this person's advances (newest first, up to each advance's amount)
       let left = advBack;
       for(const a of (window._allAdvances||[]).filter(a=>a.staffName===r.employeeName)){
@@ -16140,8 +16335,9 @@ async function deleteAdvanceRecord(key){
   const a = (window._allAdvances||[]).find(x=>x._key===key); if(!a) return;
   const pair = _staffPairedDebit(a.timestamp, 'Advance given to '+a.staffName);
   if(!confirm(`Delete advance: ${a.staffName} ${inr(a.amount||0)} (${a.date})?\n\nIts remaining ${inr(a.remainingAmount||0)} will no longer be cut from salary.${pair?`\nIts ${inr(pair.amount||0)} payment from ${pair.bank} is removed too.`:''}`)) return;
-  const {error} = await _sb.from('advances').delete().eq('id', key);
+  const {data: _adR, error} = await _sb.from('advances').delete().eq('id', key).select('id');
   if(error){ toast('Error: '+error.message,'error'); return; }
+  if(!_adR || !_adR.length){ toast('This advance was already deleted — nothing changed','warn'); await loadAllData(); renderAdvances(); return; }
   if(pair){ const {error: e2} = await _sb.from('ledger').delete().eq('id', pair._key); if(e2) toast('Advance deleted, but its ledger entry was not: '+e2.message,'error'); }
   // if this advance carried the monthly cut and other advances are still running with no cut, give the cut to them
   const cut = Number(a.monthlyDeduction)||0;
@@ -16161,8 +16357,9 @@ async function deleteIncentiveRecord(key){
   const o = old && old[0] || {};
   const pair = o.timestamp ? _staffPairedDebit(o.timestamp, 'Incentive paid to '+o.staff_name) : null;
   if(!confirm(`Delete this incentive record?${pair?`\n\nIts ${inr(pair.amount||0)} payment from ${pair.bank} is removed too.`:''}`)) return;
-  const {error} = await _sb.from('incentives').delete().eq('id', key);
+  const {data: _idR, error} = await _sb.from('incentives').delete().eq('id', key).select('id');
   if(error){ toast('Error: '+error.message,'error'); return; }
+  if(!_idR || !_idR.length){ toast('This incentive was already deleted — nothing changed','warn'); await loadAllData(); renderIncentives(); return; }
   if(pair){ const {error: e2} = await _sb.from('ledger').delete().eq('id', pair._key); if(e2) toast('Incentive deleted, but its ledger entry was not: '+e2.message,'error'); }
   await loadAllData();
   auditLog('DELETE_INCENTIVE', {staffName: o.staff_name, amount: o.amount, reason: o.reason, date: o.date});
@@ -17335,8 +17532,12 @@ function dashLookupChassisEngine() {
 // ============================================================
 // ── One rule for "what does this employee hold" — used by Employee Ledger, Dashboard and Combined Balance ──
 function employeeLedgerEntries(empName) {
-  const empLower = String(empName||'').toLowerCase();
   return allLedger.filter(l => {
+    // salary records and salary / advance / incentive payouts are the person's own pay — not office money they hold
+    const _d = String(l.description||'');
+    if(l.type==='salary' || _d.startsWith('Salary record:')) return false;
+    if(!l.ospEntry && (Number(l.baseSalary) > 0 || (l.salaryNote != null && l.salaryNote !== '') || Number(l.advanceDeduction) > 0)) return false;   // older salary rows
+    if(l.autoEntry && l.type==='debit' && /^(Salary paid to |Advance given to |Incentive paid to )/.test(_d)) return false;
     // Payment entries with employee name
     const raw = l.receiptUrls||'';
     if(raw.includes('payment_employee')) { try { if((JSON.parse(raw)||{}).payment_employee === empName) return true; } catch(e) {} }
@@ -17347,8 +17548,6 @@ function employeeLedgerEntries(empName) {
     // RTO spend — check by field
     const isRtoSpend = l.type==='debit' && (l.description||'').startsWith('RTO Inside Spend:');
     if(isRtoSpend && !l.spentBy && !l.employeeName && (l.by||'') === empName) return true;   // old rows only — else the person who LOGGED it was charged too
-    // Salary for this employee
-    if((l.description||'').toLowerCase().includes('salary') && (l.description||'').toLowerCase().includes(empLower)) return true;
     return false;
   });
 }
@@ -18389,6 +18588,8 @@ function toast(msg,type=''){const el=document.createElement('div');el.className=
 // One save at a time: a double-click on these buttons used to save the salary / advance / due / expense twice.
 // A second call while the first is still running is ignored (function bodies unchanged).
 const _saveBusy = new Set();
+function _delStart(k){ if(_delBusy.has(k)){ toast('Already deleting, please wait…','warn'); return false; } _delBusy.add(k); return true; }
+function _delEnd(k){ _delBusy.delete(k); }
 function _oneAtATime(name, fn){
   return async function(...args){
     if(_saveBusy.has(name)){ toast('Already saving, please wait…','warn'); return; }
@@ -18398,6 +18599,13 @@ function _oneAtATime(name, fn){
 }
 ['saveSalary','saveAdvance','saveIncentive','saveManualDue','saveOfficeExpenditure','saveCashEntry','saveLedgerEntry','saveEmpLedgerEntry','saveExpensePayment']
   .forEach(n=>{ if(typeof window[n]==='function') window[n] = _oneAtATime(n, window[n]); });
+// Deletes: a second tap on the same record while the first delete is still running is ignored
+// (repeated taps used to run the delete — and its follow-up steps — twice)
+['deleteSalaryRecord','deleteAdvanceRecord','deleteIncentiveRecord','deleteManualDue','creatorDeleteLedgerEntry','deleteOfficeExp',
+ 'deleteInquiry','deleteQuote','deleteVehicleModal','deleteFollowup','deleteAttendance','deletePin','deleteTrustedDevice']
+  .forEach(n=>{ if(typeof window[n]!=='function') return; const f = window[n];
+    window[n] = async function(...args){ const k = n+':'+(args[0]==null?'':args[0]);
+      if(!_delStart(k)) return; try { return await f.apply(this, args); } finally { _delEnd(k); } }; });
 </script>
 
 <div id="clientPortalPage" style="display:none;">
