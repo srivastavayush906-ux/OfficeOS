@@ -16614,7 +16614,12 @@ async function clientTrack(){
 
   let rawData, fetchError;
   try {
-    const res = await _sb.from('works').select('*').eq('client_id', cid).order('timestamp',{ascending:false});
+    // Secure lookup: the database returns only this Client ID's works (portal_works).
+    // Falls back to the old direct read only if that lookup doesn't exist yet.
+    let res = await _sb.rpc('portal_works', {p_client_id: cid});
+    if(res.error && /portal_works|PGRST202|Could not find the function/i.test((res.error.message||'')+' '+(res.error.code||''))){
+      res = await _sb.from('works').select('*').eq('client_id', cid).order('timestamp',{ascending:false});
+    }
     rawData = res.data;
     fetchError = res.error;
   } catch(e) {
@@ -16628,6 +16633,7 @@ async function clientTrack(){
   }
 
   const works = (rawData||[]).map(r=>({...toCamel(r), _key:r.id}));
+  window._portalWorks = works;   // the document download buttons below use these (no extra table read without login)
 
   if(!works.length){
     document.getElementById('clientResult').innerHTML='<div style="background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.2);color:#f87171;padding:10px 14px;border-radius:10px;font-weight:600;font-size:.82rem;margin-top:8px;">❌ Client ID <strong>'+esc(cid)+'</strong> not found. Please check and try again.</div>';
@@ -16791,7 +16797,7 @@ function openImgInTab(src){
 
 // ── Generate & download branded 2-page PDF for client ──
 async function clientDownloadDoc(workKey, workNum) {
-  let w = allWorks.find(x => x._key === workKey);
+  let w = allWorks.find(x => x._key === workKey) || (window._portalWorks||[]).find(x => x._key === workKey);
   if(!w) {
     try {
       const {data} = await _sb.from('works').select('*').eq('id', workKey).single();
@@ -16804,7 +16810,7 @@ async function clientDownloadDoc(workKey, workNum) {
 }
 
 async function downloadClientDoc(workKey, workNum) {
-  let w = allWorks.find(x => x._key === workKey);
+  let w = allWorks.find(x => x._key === workKey) || (window._portalWorks||[]).find(x => x._key === workKey);
   if(!w) {
     try {
       const {data} = await _sb.from('works').select('*').eq('id', workKey).single();
