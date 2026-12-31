@@ -3093,10 +3093,15 @@ body:not(.can-receipt) [data-restrict="receipt"]{display:none!important;}
     <div id="ew_payBox" style="display:none;background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
       <div id="ew_payHead" style="font-weight:800;font-size:.84rem;color:#166534;margin-bottom:8px;"></div>
       <div class="g2">
-        <div class="field"><label>Received in *</label><select id="ewp_mode" onchange="document.getElementById('ewp_bankWrap').style.display=this.value==='Bank'?'':'none'"><option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer / cheque)</option><option value="None">✏️ No new money — just correcting the amount</option></select></div>
+        <div class="field"><label>Received in *</label><select id="ewp_mode" onchange="document.getElementById('ewp_bankWrap').style.display=this.value==='Bank'?'':'none'; ewpSplitInfo();"><option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer / cheque)</option><option value="None">✏️ No new money — just correcting the amount</option></select></div>
         <div class="field" id="ewp_bankWrap" style="display:none;"><label>Which bank *</label><select id="ewp_bank"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select></div>
         <div class="field"><label>Payment date *</label><input type="date" id="ewp_date"/></div>
         <div class="field"><label>Note <span style="font-weight:400;">(optional)</span></label><input type="text" id="ewp_note" placeholder="e.g. paid at office"/></div>
+      </div>
+      <div id="ewp_splits"></div>
+      <div id="ewp_splitBar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:2px;">
+        <button type="button" class="btn btn-sm" onclick="ewpAddSplit()" style="background:#fff;color:#166534;border:1.5px dashed #22c55e;font-weight:700;font-size:.76rem;padding:5px 10px;">➕ Split into another mode</button>
+        <span id="ewp_splitInfo" style="font-size:.76rem;font-weight:700;"></span>
       </div>
     </div>
     <div class="field"><label>Notes</label><textarea id="ew_notes"></textarea></div>
@@ -12369,18 +12374,55 @@ function _doOpenEditWork(w){
   // what the form showed when it opened (save compares against this, not against data refreshed later)
   window._ewLoaded = { key: w._key, paid: Number(w.totalPaid||w.amount||0),
     rowsSum: ewGetRows().reduce((s,r)=>s+(Number(r.rowWorkValue)||0),0) };
-  _payResetMode('ewp'); ewPayBox();
+  _payResetMode('ewp'); const _sp=document.getElementById('ewp_splits'); if(_sp) _sp.innerHTML=''; ewPayBox();
   closeModal('workDetailModal');
   openModal('editWorkModal');
 }
 
 // Amount Received raised in Edit Work → ask how the extra money came (Cash / Bank + date) and record it
+function _ewpInc(){
+  const L = window._ewLoaded; const amt = parseFloat(document.getElementById('ew_amount').value)||0;
+  return L ? Math.round((amt - L.paid)*100)/100 : 0;
+}
 function ewPayBox(){
   const box = document.getElementById('ew_payBox'); if(!box) return;
-  const L = window._ewLoaded; const amt = parseFloat(document.getElementById('ew_amount').value)||0;
-  const inc = L ? Math.round((amt - L.paid)*100)/100 : 0;
+  const inc = _ewpInc();
   box.style.display = inc > 0.5 ? '' : 'none';
   if(inc > 0.5) document.getElementById('ew_payHead').textContent = `💰 ${inr(inc)} more received — how and when?`;
+  ewpSplitInfo();
+}
+// split the money received into more than one mode (e.g. ₹3,000 Cash + ₹3,000 HDFC) — like New Work's payment rows
+function ewpAddSplit(){
+  const wrap = document.getElementById('ewp_splits'); if(!wrap) return;
+  const today = localTodayIso();
+  const d = document.createElement('div');
+  d.className = 'ewp-split';
+  d.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border:1.5px solid #bbf7d0;border-radius:9px;padding:8px;margin-bottom:8px;';
+  const f = 'flex:1;min-width:110px;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:9px;font-size:.85rem;background:#fff;';
+  d.innerHTML = `<input type="number" class="ewps-amt" min="0" placeholder="₹ Amount" oninput="ewpSplitInfo()" style="${f}"/>
+    <select class="ewps-mode" onchange="this.parentNode.querySelector('.ewps-bank').style.display=this.value==='Bank'?'':'none'" style="${f}"><option value="Cash">💵 Cash</option><option value="Bank">🏦 Bank (UPI / transfer / cheque)</option></select>
+    <select class="ewps-bank" style="${f}display:none;"><option value="">— Bank —</option><option value="HDFC">HDFC</option><option value="SBI">SBI</option><option value="Kotak">Kotak</option></select>
+    <input type="date" class="ewps-date" value="${document.getElementById('ewp_date')?.value || today}" max="${today}" title="Payment date" style="${f}"/>
+    <button type="button" onclick="this.closest('.ewp-split').remove(); ewpSplitInfo();" title="Remove this part" style="border:none;background:var(--rl);color:var(--r);border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer;">✕</button>`;
+  wrap.appendChild(d);
+  d.querySelector('.ewps-amt').focus();
+  ewpSplitInfo();
+}
+function ewpSplitInfo(){
+  const bar = document.getElementById('ewp_splitBar'), info = document.getElementById('ewp_splitInfo'), wrap = document.getElementById('ewp_splits');
+  if(!bar || !info || !wrap) return;
+  const none = document.getElementById('ewp_mode')?.value === 'None';
+  bar.style.display = none ? 'none' : 'flex';
+  wrap.style.display = none ? 'none' : '';
+  const rows = [...wrap.querySelectorAll('.ewp-split')];
+  if(!rows.length || none){ info.textContent = ''; return; }
+  const inc = _ewpInc();
+  const sum = rows.reduce((t,r)=>t+(parseFloat(r.querySelector('.ewps-amt').value)||0),0);
+  const rest = Math.round((inc - sum)*100)/100;
+  const m1 = document.getElementById('ewp_mode').value==='Bank' ? (document.getElementById('ewp_bank').value || 'Bank') : 'Cash';
+  if(rest < -0.5){ info.style.color = 'var(--r)'; info.textContent = `Split is ${inr(-rest)} more than the ${inr(inc)} received`; }
+  else if(rest <= 0.5){ info.style.color = '#166534'; info.textContent = `✅ ${inr(inc)} split into ${rows.length} part${rows.length>1?'s':''}`; }
+  else { info.style.color = '#166534'; info.textContent = `${m1} (top row) gets the rest: ${inr(rest)}`; }
 }
 function editWorkTypeChange(){}
 function editPayModeChange(){}
@@ -12422,7 +12464,23 @@ async function saveEditWork(){
   const _ewpMode = document.getElementById('ewp_mode')?.value || 'None';
   if(_paidTouched && paid > _freshPaid + 0.5 && _ewpMode !== 'None'){
     const m = _payReadMode('ewp'); if(!m) return;
-    _newPay = {...m, amount: Math.round((paid - _freshPaid)*100)/100};
+    const _tot = Math.round((paid - _freshPaid)*100)/100;
+    // extra parts (split into more than one mode); the top row gets whatever is left
+    const _parts = [];
+    const _today = localTodayIso();
+    for(const r of document.querySelectorAll('#ewp_splits .ewp-split')){
+      const a = Math.round((parseFloat(r.querySelector('.ewps-amt').value)||0)*100)/100;
+      const md = r.querySelector('.ewps-mode').value==='Bank' ? 'Bank' : 'Cash';
+      const bk = r.querySelector('.ewps-bank').value;
+      const dt = r.querySelector('.ewps-date').value || m.dateIso;
+      if(!(a > 0)){ toast('Enter the amount in each split row (or remove the row)','error'); return; }
+      if(md==='Bank' && !bk){ toast('Select which bank for each Bank split row','error'); return; }
+      if(dt > _today){ toast('A payment date cannot be in the future','error'); return; }
+      _parts.push({mode: md, bank: md==='Bank'?bk:'', dateIso: dt, note: m.note, amount: a});
+    }
+    const _rest = Math.round((_tot - _parts.reduce((t,x)=>t+x.amount,0))*100)/100;
+    if(_rest < -0.5){ toast(`The split (${inr(_tot - _rest)}) is more than the ${inr(_tot)} received — fix the amounts`,'error'); return; }
+    _newPay = (_rest > 0.005 ? [{...m, amount: _rest}] : []).concat(_parts);
     paid = _freshPaid;            // the payment itself raises Amount Paid (with its Cash/Bank entry)
   }
   if(!_newPay && _paidTouched && paid > _freshPaid + 0.5){
@@ -12463,17 +12521,22 @@ async function saveEditWork(){
       date: newDate,
       clientId: newClientId
     })).eq('id', editingWorkKey).then(r => { if(r.error) throw r.error; return r; });
-    if(_newPay){
-      const _pd = [];
-      try {
-        await applyDuePayments([{work: {...fresh, _key: editingWorkKey}, amount: _newPay.amount}],
-          {mode: _newPay.mode, bank: _newPay.bank, dateIso: _newPay.dateIso, via: 'editwork',
-           note: ['Edit Work', _newPay.note].filter(Boolean).join(' · '), payerName: ownerName}, _pd);
-      } catch(pe){
-        toast('Work details saved, but the payment of '+inr(_newPay.amount)+' was NOT recorded: '+pe.message+' — use 💰 Receive to add it','error');
-        closeModal('editWorkModal'); await loadAllData(); renderWorkTable(); return;
+    if(_newPay && _newPay.length){
+      const _okParts = [];
+      for(const part of _newPay){
+        const _pd = [];
+        try {
+          await applyDuePayments([{work: {...fresh, _key: editingWorkKey}, amount: part.amount}],
+            {mode: part.mode, bank: part.bank, dateIso: part.dateIso, via: 'editwork',
+             note: ['Edit Work', part.note].filter(Boolean).join(' · '), payerName: ownerName}, _pd);
+          _okParts.push(part);
+        } catch(pe){
+          const _miss = _newPay.filter(x=>!_okParts.includes(x)).reduce((t,x)=>t+x.amount,0);
+          toast(`Work details saved${_okParts.length?' and '+inr(_okParts.reduce((t,x)=>t+x.amount,0))+' recorded':''}, but ${inr(_miss)} was NOT recorded: ${pe.message} — use 💰 Receive to add it`,'error');
+          closeModal('editWorkModal'); await loadAllData(); renderWorkTable(); return;
+        }
       }
-      toast(`Work updated ✅ · ${inr(_newPay.amount)} received (${_newPay.mode==='Bank'?_newPay.bank:'Cash'}, ${_payDateStr(_newPay.dateIso)})`,'success');
+      toast(`Work updated ✅ · ${_okParts.map(x=>`${inr(x.amount)} ${x.mode==='Bank'?x.bank:'Cash'} (${_payDateStr(x.dateIso)})`).join(' + ')} received`,'success');
       closeModal('editWorkModal'); await loadAllData(); renderWorkTable(); return;
     }
     toast('Work updated ✅','success');
