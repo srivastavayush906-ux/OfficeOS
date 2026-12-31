@@ -11638,16 +11638,25 @@ function chVehiclesHTML(phone, cid, name){
     <button class="btn btn-sm btn-primary" onclick="openVehicleModal(null,'${chJsq(phone||'')}','${chJsq(cid||'')}','${chJsq(name||'')}')">➕ Add vehicle</button>
   </div>`;
   if(!list.length) return head + '<div class="nd" style="padding:14px;">No vehicles linked to this client yet.</div>';
-  return head + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;">${list.map(({v,tag})=>vehicleCardHTML(v, tag)).join('')}</div>`;
+  // the vehicle number that was searched comes first (highlighted) — else it is lost among many vehicles
+  const q = normVeh(document.getElementById('chSearch')?.value || '');
+  let hit = new Set();
+  if(q.length >= 4 && /\d/.test(q) && /[A-Z]/.test(q)){
+    const exact = list.filter(x=>normVeh(x.v.vehicleNo)===q);
+    hit = new Set(exact.length ? exact : list.filter(x=>normVeh(x.v.vehicleNo).includes(q)));
+  }
+  const ordered = hit.size ? [...list.filter(x=>hit.has(x)), ...list.filter(x=>!hit.has(x))] : list;
+  return head + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;">${ordered.map(x=>vehicleCardHTML(x.v, x.tag, hit.has(x))).join('')}</div>`;
 }
-function vehicleCardHTML(v, tag){
+function vehicleCardHTML(v, tag, searched){
   const d = vehData(v), docs = vehicleDocs(v.vehicleNo, v);
   const tagHtml = tag==='owner' ? '<span class="badge bg" style="font-size:.66rem;">👤 Owner</span>'
     : tag==='client' ? `<span class="badge by" style="font-size:.66rem;">🤝 Client — not owner</span>`
     : '<span class="badge bgr" style="font-size:.66rem;">🔁 Sold / moved</span>';
   const ownerLine = tag==='client' ? `Owner: <strong>${esc(v.ownerName||'—')}</strong>` : tag==='sold' ? `Now with <strong>${esc(v.ownerName||v.clientName||'—')}</strong>` : (v.clientName && _nm(v.clientName)!==_nm(v.ownerName) ? `Brought by ${esc(v.clientName)}` : '');
   const sorted = docs.slice().sort((a,b)=>a.date<b.date?-1:1);
-  return `<div style="border:1.5px solid ${tag==='sold'?'var(--grayb)':'#c7d2fe'};background:${tag==='sold'?'var(--bg2)':'#fff'};border-radius:12px;padding:12px 14px;${tag==='sold'?'opacity:.75;':''}">
+  return `<div style="border:${searched?'2.5px solid #f59e0b':'1.5px solid '+(tag==='sold'?'var(--grayb)':'#c7d2fe')};background:${searched?'#fffbeb':tag==='sold'?'var(--bg2)':'#fff'};border-radius:12px;padding:12px 14px;${tag==='sold'&&!searched?'opacity:.75;':''}${searched?'box-shadow:0 0 0 3px #fde68a;':''}">
+    ${searched?'<div style="font-size:.68rem;font-weight:800;color:#b45309;margin-bottom:4px;">🔎 Searched vehicle</div>':''}
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
       <div><div style="font-family:var(--font-num);font-weight:800;font-size:1.05rem;letter-spacing:.5px;">${esc(v.vehicleNo)}</div>
         <div style="font-size:.74rem;color:var(--text2);margin-top:2px;">${ownerLine}</div></div>
