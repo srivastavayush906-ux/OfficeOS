@@ -11916,16 +11916,21 @@ function chQuotesHTML(phone, cid, name){
   if(!_quoteTableOk) return `<div class="nd" style="padding:14px;">📄 Quotations are not set up yet — the owner needs to run the vehicles/quotations SQL once in Supabase.</div>`;
   const list = clientQuotes(phone, cid);
   const head = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-    <div style="font-weight:800;font-size:.9rem;">📄 Quotations <span style="font-weight:400;color:var(--gray);">(${list.length})</span></div>
-    <button class="btn btn-sm btn-primary" onclick="openQuoteModal(null,'${chJsq(phone||'')}','${chJsq(cid||'')}','${chJsq(name||'')}')">📄 New Quotation</button>
+    <div style="font-weight:800;font-size:.9rem;">📄 Quotations <span style="font-weight:400;color:var(--gray);">(${list.length})</span>${list.length>=2?'<span style="font-weight:400;font-size:.72rem;color:var(--gray);"> · tick 2 or more to combine</span>':''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="btn btn-sm" id="qtCombineBtn" style="display:none;background:#7c3aed;color:#fff;" onclick="combineQuotes()">🔗 Combine</button>
+      <button class="btn btn-sm btn-primary" onclick="openQuoteModal(null,'${chJsq(phone||'')}','${chJsq(cid||'')}','${chJsq(name||'')}')">📄 New Quotation</button>
+    </div>
   </div>`;
   if(!list.length) return head + '<div class="nd" style="padding:14px;">No quotations for this client yet.</div>';
-  return head + `<div class="ox"><table class="wt"><thead><tr><th>No.</th><th>Date</th><th>Vehicles / work</th><th style="text-align:right;">Total</th><th>Status</th><th></th></tr></thead><tbody>
+  return head + `<div class="ox"><table class="wt"><thead><tr><th style="width:26px;" title="Tick to combine"></th><th>No.</th><th>Date</th><th>Vehicles / work</th><th style="text-align:right;">Total</th><th>Status</th><th></th></tr></thead><tbody>
     ${list.map(q=>{
       const its = quoteItems(q);
+      const cf = qtCombinedFrom(q);
       const what = its.slice(0,3).map(r=>`${esc(r.vehicle||'')} ${esc(wtLabelPlain(r.workType)||r.workType||'')}${r.exp?` <span style="color:#b45309;">(exp ${esc(isoToDmy(r.exp))})</span>`:''}`).join(', ') + (its.length>3?` +${its.length-3} more`:'');
-      return `<tr>
-        <td style="font-family:var(--font-num);font-weight:800;white-space:nowrap;">${esc(q.quoteNo)}</td>
+      return `<tr${cf.length?' style="background:#faf5ff;"':''}>
+        <td><input type="checkbox" class="qt-pick" value="${q._key}" onchange="qtPickChange()" title="Tick to combine" style="width:16px;height:16px;cursor:pointer;"/></td>
+        <td style="font-family:var(--font-num);font-weight:800;white-space:nowrap;">${esc(q.quoteNo)}${cf.length?`<div style="margin-top:3px;"><span style="display:inline-block;background:#7c3aed;color:#fff;border-radius:6px;padding:1px 7px;font-size:.66rem;font-weight:800;font-family:var(--font-body,inherit);">🔗 COMBINED</span></div><div style="font-size:.66rem;font-weight:600;color:#6d28d9;font-family:var(--font-body,inherit);white-space:normal;">from ${cf.map(esc).join(' + ')}</div>`:''}</td>
         <td style="white-space:nowrap;font-size:.78rem;">${esc(qtWhen(q.createdAt)||fmtDate(q.date||''))}${q.createdBy?`<div style="font-size:.68rem;color:var(--gray);">by ${esc(q.createdBy)}</div>`:''}${Number(q.updatedAt)>Number(q.createdAt)+60000?`<div style="font-size:.66rem;color:var(--gray);">updated ${esc(qtWhen(q.updatedAt))}</div>`:''}</td>
         <td style="font-size:.78rem;">${what||'—'}${q.notes?`<div style="font-size:.7rem;color:var(--gray);margin-top:2px;" title="${esc(q.notes)}">📝 ${esc(q.notes.length>70?q.notes.slice(0,70)+'…':q.notes)}</div>`:''}</td>
         <td style="text-align:right;font-family:var(--font-num);font-weight:800;">${inr(Number(q.total)||0)}</td>
@@ -11976,6 +11981,7 @@ function qtAddRow(r){
   r = r || {};
   const tr = document.createElement('div');
   tr.className = 'qt-row';
+  if(r.fromQuote) tr.dataset.from = r.fromQuote;   // row came from another quotation (combined)
   tr.style.cssText = 'border:1.5px solid var(--grayb);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff;';
   const num = (cls, ph, val) => `<input type="number" min="0" class="${cls}" placeholder="${ph}" value="${val!=null&&val!==''&&Number(val)!==0?esc(val):''}" oninput="qtRowCalc(this)" style="width:100%;padding:7px 8px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.82rem;text-align:right;"/>`;
   tr.innerHTML = `
@@ -12169,9 +12175,63 @@ function _qtReadRows(){
   return [...document.querySelectorAll('#qt_rows .qt-row')].map(row=>{
     const g = c => row.querySelector('.'+c).value;
     const n = c => { const x = row.querySelector('.'+c).value; return x==='' ? '' : (parseFloat(x)||0); };
-    return {vehicle: normVeh(g('qt-veh')), workType: g('qt-type'), desc: g('qt-desc').trim(), exp: g('qt-exp'), from: g('qt-from'), to: g('qt-to'),
-      govt: n('qt-govt'), fine: n('qt-fine'), ours: n('qt-ours'), total: parseFloat(g('qt-total'))||0};
+    return Object.assign({vehicle: normVeh(g('qt-veh')), workType: g('qt-type'), desc: g('qt-desc').trim(), exp: g('qt-exp'), from: g('qt-from'), to: g('qt-to'),
+      govt: n('qt-govt'), fine: n('qt-fine'), ours: n('qt-ours'), total: parseFloat(g('qt-total'))||0}, row.dataset.from ? {fromQuote: row.dataset.from} : {});
   }).filter(r=>r.vehicle || r.workType || r.desc || r.total);
+}
+// insert a new quotation with the next QT-year-#### number
+async function _qtInsertNew(body){
+  const now = new Date(), year = now.getFullYear();
+  for(let attempt = 0; attempt < 4; attempt++){
+    const {data: last, error: le} = await _sb.from('quotations').select('seq').eq('year', year).order('seq',{ascending:false}).limit(1);
+    if(le) throw le;
+    const seq = (Number(last && last[0] && last[0].seq)||0) + 1;
+    const quote_no = `QT-${year}-${String(seq).padStart(4,'0')}`;
+    const row = {...body, year, seq, quote_no, status: 'Draft', created_by: currentUser.name, created_at: Date.now(), date: now.toLocaleDateString('en-IN')};
+    const {data, error} = await _sb.from('quotations').insert(row).select('id').single();
+    if(error){ if(/duplicate|unique/i.test(error.message||'')) continue; throw error; }
+    return {id: data.id, quote_no};
+  }
+  throw new Error('could not get a quotation number — try again');
+}
+// ── Combine quotations: a NEW quotation with all rows of the chosen ones; the originals are not changed ──
+function qtCombinedFrom(q){ return [...new Set(quoteItems(q).map(r=>r.fromQuote).filter(Boolean))]; }
+function qtPickChange(){
+  const n = document.querySelectorAll('.qt-pick:checked').length;
+  const b = document.getElementById('qtCombineBtn'); if(!b) return;
+  b.style.display = n >= 2 ? '' : 'none';
+  b.textContent = `🔗 Combine ${n} selected`;
+}
+let _qtCombineBusy = false;
+async function combineQuotes(){
+  if(_qtCombineBusy) return;
+  const keys = [...document.querySelectorAll('.qt-pick:checked')].map(c=>c.value);
+  const qs = keys.map(k=>allQuotes.find(x=>x._key===k)).filter(Boolean)
+    .sort((a,b)=>(Number(a.year)||0)-(Number(b.year)||0) || (Number(a.seq)||0)-(Number(b.seq)||0) || (Number(a.createdAt)||0)-(Number(b.createdAt)||0));
+  if(qs.length < 2){ toast('Tick at least 2 quotations to combine','warn'); return; }
+  const items = [];
+  qs.forEach(q => quoteItems(q).forEach(r => items.push({...r, fromQuote: q.quoteNo})));
+  if(!items.length){ toast('These quotations have no rows','warn'); return; }
+  const disc = Math.round(qs.reduce((t,q)=>t+(Number(q.discount)||0),0)*100)/100;
+  const total = Math.round(qs.reduce((t,q)=>t+(Number(q.total)||0),0)*100)/100;
+  const nos = qs.map(q=>q.quoteNo);
+  if(!confirm(`Combine ${nos.join(' + ')} into a NEW quotation?
+
+${items.length} row${items.length>1?'s':''} · Total ${inr(total)}${disc?' (after '+inr(disc)+' discount)':''}
+
+The original quotations stay exactly as they are.`)) return;
+  const f = qs[0];
+  const notes = qs.filter(q=>String(q.notes||'').trim()).map(q=>`${q.quoteNo}: ${String(q.notes).trim()}`).join('\n');
+  _qtCombineBusy = true;
+  try {
+    const res = await _qtInsertNew({client_name: f.clientName||'', client_phone: f.clientPhone||'', client_id: f.clientId || (qs.find(q=>q.clientId)||{}).clientId || '',
+      items: JSON.stringify(items), discount: disc, total, notes, updated_at: Date.now()});
+    auditLog('COMBINE_QUOTATIONS', {quoteNo: res.quote_no, from: nos.join(', '), ownerName: f.clientName, phone: f.clientPhone, amount: total});
+    await loadAllData();
+    chRenderLedger();
+    toast(`✅ ${res.quote_no} created from ${nos.join(' + ')} · ${inr(total)}`,'success');
+  } catch(e){ toast('Not combined: '+(e.message||e),'error'); }
+  finally { _qtCombineBusy = false; }
 }
 async function saveQuote(andPrint){
   if(_quoteSaveBusy || !_quoteEdit) return;
@@ -12194,19 +12254,7 @@ async function saveQuote(andPrint){
       const {error} = await _sb.from('quotations').update(body).eq('id', key);
       if(error) throw error;
     } else {
-      const now = new Date(), year = now.getFullYear();
-      let saved = null;
-      for(let attempt = 0; attempt < 4 && !saved; attempt++){
-        const {data: last, error: le} = await _sb.from('quotations').select('seq').eq('year', year).order('seq',{ascending:false}).limit(1);
-        if(le) throw le;
-        const seq = (Number(last && last[0] && last[0].seq)||0) + 1;
-        const row = {...body, year, seq, quote_no: `QT-${year}-${String(seq).padStart(4,'0')}`, status: 'Draft', created_by: currentUser.name, created_at: Date.now(), date: now.toLocaleDateString('en-IN')};
-        const {data, error} = await _sb.from('quotations').insert(row).select('id').single();
-        if(error){ if(/duplicate|unique/i.test(error.message||'')) continue; throw error; }
-        saved = data;
-      }
-      if(!saved) throw new Error('could not get a quotation number — try again');
-      key = saved.id;
+      key = (await _qtInsertNew(body)).id;
       _quoteEdit.key = key;
     }
     await loadAllData();
@@ -12228,6 +12276,7 @@ function printQuote(key){
   const showPeriod = its.some(r=>r.from || r.to);
   const showExp = its.some(r=>r.exp);
   const sub = its.reduce((s,r)=>s+quoteRowTotal(r),0), disc = Number(q.discount)||0;
+  const cf = qtCombinedFrom(q);
   const cell = v => v!=='' && v!=null && Number(v) ? inr(Number(v)) : '—';
   const h = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${h(q.quoteNo)} — ${h(q.clientName)}</title>
@@ -12241,8 +12290,9 @@ function printQuote(key){
   <div class="top"><div><h1>${h(QUOTE_FIRM.name)}</h1><div class="muted">📞 ${h(QUOTE_FIRM.phone)}</div></div>
     <div style="text-align:right"><div class="tag">QUOTATION</div><div><strong>${h(q.quoteNo)}</strong></div><div class="muted">Date: ${h(qtWhen(q.createdAt)||fmtDate(q.date||''))}</div></div></div>
   <div><strong>To:</strong> ${h(q.clientName)}${q.clientPhone?' · '+h(q.clientPhone):''}${q.clientId?' <span class="muted">('+h(q.clientId)+')</span>':''}</div>
+  ${cf.length?`<div class="muted" style="margin-top:3px">Combined quotation — includes ${cf.map(h).join(', ')}</div>`:''}
   <table><thead><tr><th>#</th><th>Vehicle</th><th>Work</th>${showExp?'<th>Expires on</th>':''}${showPeriod?'<th>Period</th>':''}${showSplit?'<th class="n">Govt fees</th><th class="n">Fine</th><th class="n">Our fees</th>':''}<th class="n">Amount</th></tr></thead><tbody>
-  ${its.map((r,i)=>`<tr><td>${i+1}</td><td><strong>${h(r.vehicle||'—')}</strong></td><td>${h(wtLabelPlain(r.workType)||'')}${r.desc?`<div class="muted">${h(r.desc)}</div>`:''}</td>
+  ${its.map((r,i)=>`<tr><td>${i+1}</td><td><strong>${h(r.vehicle||'—')}</strong></td><td>${h(wtLabelPlain(r.workType)||'')}${r.desc?`<div class="muted">${h(r.desc)}</div>`:''}${cf.length&&r.fromQuote?`<div class="muted" style="font-size:10.5px">from ${h(r.fromQuote)}</div>`:''}</td>
     ${showExp?`<td style="white-space:nowrap">${r.exp?h(isoToDmy(r.exp)):''}</td>`:''}
     ${showPeriod?`<td style="white-space:nowrap">${r.from?h(isoToDmy(r.from)):''}${r.from||r.to?' – ':''}${r.to?h(isoToDmy(r.to)):''}</td>`:''}
     ${showSplit?`<td class="n">${cell(r.govt)}</td><td class="n">${cell(r.fine)}</td><td class="n">${cell(r.ours)}</td>`:''}
