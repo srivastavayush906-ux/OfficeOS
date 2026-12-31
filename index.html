@@ -11962,8 +11962,9 @@ function qtAddRow(r){
   tr.innerHTML = `
     <div style="display:grid;grid-template-columns:1.1fr 1.2fr auto;gap:8px;align-items:start;">
       <div><input type="text" class="qt-veh" list="qtVehList" placeholder="Vehicle no." value="${esc(r.vehicle||'')}" oninput="qtVehInput(this)" onchange="qtVehInput(this)" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;text-transform:uppercase;font-weight:700;"/></div>
-      <div><select class="qt-type" onchange="qtAutoExpiry(this.closest('.qt-row'))" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;">${_qWorkTypeOptions(r.workType||'')}</select>
-        <input type="text" class="qt-desc" placeholder="Details (optional) e.g. State permit renewal" value="${esc(r.desc||'')}" style="width:100%;padding:6px 9px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.78rem;margin-top:4px;"/></div>
+      <div><select class="qt-type" onchange="qtAutoExpiry(this.closest('.qt-row'));qtGbwInfo(this.closest('.qt-row'))" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;">${_qWorkTypeOptions(r.workType||'')}</select>
+        <input type="text" class="qt-desc" placeholder="Details (optional) e.g. State permit renewal" value="${esc(r.desc||'')}" style="width:100%;padding:6px 9px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.78rem;margin-top:4px;"/>
+        <div class="qt-gbw" style="display:none;margin-top:5px;font-size:.78rem;"></div></div>
       <button onclick="this.closest('.qt-row').remove();qtTotals()" title="Remove" style="width:30px;height:30px;border-radius:8px;background:#fee2e2;color:#be123c;border:none;cursor:pointer;">✕</button>
     </div>
     <div class="qt-sugg" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;"></div>
@@ -12044,6 +12045,51 @@ function qtVehInput(el, quiet){
   box.innerHTML = docs.map(x=>`<button type="button" class="btn btn-sm" style="background:#eef2ff;color:#3730a3;font-size:.7rem;padding:2px 8px;" onclick="qtPickDoc(this,'${x.type}','${x.date}')">${esc(x.label.replace(/^\S+\s/,''))} ${_daysTo(x.date)<0?'expired':'exp'} ${esc(isoToDmy(x.date))}</button>`).join('');
   void quiet;
   qtAutoExpiry(row);
+  qtGbwInfo(row);
+}
+// Road Tax depends on the vehicle's weight → show its GBW (from the vehicle list) on a Road Tax row
+function qtGbwInfo(row){
+  if(!row) return;
+  const box = row.querySelector('.qt-gbw'); if(!box) return;
+  const no = normVeh(row.querySelector('.qt-veh').value);
+  if(row.querySelector('.qt-type').value !== 'RoadTax' || no.length < 4){ box.style.display = 'none'; box.innerHTML = ''; return; }
+  const v = _vehTableOk ? vehByNo(no) : null;
+  const g = v && String(v.gbw||'').trim();
+  // chassis: the vehicle list, else the latest work for this vehicle that has it
+  let ch = v && String(v.chassisLast5||'').trim();
+  if(!ch){
+    const w = allWorks.filter(x=>x.chassisLast5 && (normVeh(x.vehicle)===no || String(x.vehicles||'').split(',').some(y=>normVeh(y)===no))).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0))[0];
+    if(w) ch = String(w.chassisLast5).trim();
+  }
+  const ok = 'display:inline-block;background:#ecfdf5;border:1.5px solid #6ee7b7;color:#065f46;border-radius:8px;padding:3px 9px;font-weight:800;margin:0 4px 3px 0;';
+  const miss = 'display:inline-block;background:#fff7ed;border:1.5px solid #fed7aa;color:#9a3412;border-radius:8px;padding:3px 9px;font-weight:700;margin:0 4px 3px 0;';
+  box.style.display = '';
+  let html = '';
+  if(g){
+    const n = Number(String(g).replace(/[^\d.]/g,''));
+    html += `<span style="${ok}">⚖️ GBW: ${n ? n.toLocaleString('en-IN') : esc(g)} kg</span>`;
+  } else {
+    const canAdd = v && canEditVehicles();
+    html += `<span style="${miss}">⚖️ GBW not saved${v?'':' — vehicle not in the vehicle list'}</span>${canAdd?`<button type="button" class="btn btn-sm" style="font-size:.7rem;padding:2px 8px;background:#fff;border:1.5px solid #fdba74;color:#9a3412;margin:0 4px 3px 0;" onclick="qtAddGbw(this)">✏️ Add GBW</button>`:''}`;
+  }
+  html += ch ? `<span style="${ok}font-family:var(--font-num);">🔩 Chassis: …${esc(ch)}</span>` : `<span style="${miss}">🔩 Chassis no. not saved</span>`;
+  box.innerHTML = html;
+}
+async function qtAddGbw(btn){
+  const row = btn.closest('.qt-row');
+  const v = vehByNo(row.querySelector('.qt-veh').value);
+  if(!v || !canEditVehicles()) return;
+  const val = (prompt(`GBW (gross vehicle weight) of ${v.vehicleNo} in kg:`) || '').trim().replace(/[^\d.]/g,'');
+  if(!val) return;
+  if(!(Number(val) > 0) || Number(val) > 100000){ toast('Enter the GBW in kg, e.g. 25000','error'); return; }
+  btn.disabled = true;
+  try {
+    await vehSave(v, {gbw: val}, {}, `GBW set to ${val} kg (from quotation)`);
+    v.gbw = val;              // show it now; the next refresh brings the saved row
+    qtGbwInfo(row);
+    toast(`✅ GBW ${Number(val).toLocaleString('en-IN')} kg saved for ${v.vehicleNo}`,'success');
+    loadAllData();
+  } catch(e){ btn.disabled = false; toast('GBW not saved: '+e.message,'error'); }
 }
 // Fill "Expires on" from the vehicle's records for the chosen work (only if empty)
 function qtAutoExpiry(row){
@@ -12063,6 +12109,7 @@ function qtPickDoc(btn, type, date){
   row.querySelector('.qt-exp').value = date;
   const desc = type==='PermitNational' ? 'National permit' : type==='Permit' ? 'State permit' : '';
   if(desc && !row.querySelector('.qt-desc').value) row.querySelector('.qt-desc').value = desc;
+  qtGbwInfo(row);
 }
 function _qtReadRows(){
   return [...document.querySelectorAll('#qt_rows .qt-row')].map(row=>{
