@@ -10916,13 +10916,21 @@ function clientSurplusTotal(clientId, phone, name){
     const ex = (Number(w.totalPaid!=null?w.totalPaid:w.amount)||0) - (Number(w.workValue)||0);
     return s + ((Number(w.workValue)||0)>0 && ex>0 ? ex : 0); }, 0);
 }
-// Find a client by mobile (works first, then manual entries)
+// Find a client by mobile (works first, then manual entries, then vehicle records / imported register — like Client History)
 function clientByMobile(mob){
-  mob = String(mob||'').replace(/\D/g,''); if(mob.length!==10) return null;
-  const w = allWorks.find(x=>x.status!=='rejected' && x.status!=='pending_verification' && String(x.phone||'').replace(/\D/g,'')===mob);
+  mob = normPhone(mob); if(mob.length!==10) return null;
+  const w = allWorks.find(x=>x.status!=='rejected' && x.status!=='pending_verification' && normPhone(x.phone)===mob);
   if(w) return {name: w.ownerName||w.clientName||'', phone: w.phone||mob, clientId: w.clientId||''};
-  const m = allManualDues.find(x=>String(x.phone||'').replace(/\D/g,'')===mob);
+  const m = allManualDues.find(x=>normPhone(x.phone)===mob);
   if(m) return {name: m.name||'', phone: m.phone||mob, clientId: m.clientId||''};
+  // no work or due yet, but the number is on vehicle records / the imported register
+  const vs = (allVehicles||[]).filter(x=>normPhone(x.clientPhone)===mob || normPhone(x.ownerPhone)===mob);
+  const im = (allImported||[]).filter(x=>normPhone(x.phone)===mob);
+  if(vs.length || im.length){
+    const names = [...new Set([...vs.map(x=>x.clientName||x.ownerName), ...im.map(x=>x.ownerName||x.clientName)].map(x=>String(x||'').trim()).filter(Boolean))];
+    const cid = (vs.find(x=>x.clientId)||{}).clientId || (im.find(x=>x.clientId)||{}).clientId || '';
+    return {name: names[0]||'', phone: mob, clientId: cid, fromRecords: true, names, vehicleCount: new Set(vs.map(x=>x.vehicleNo).concat(im.map(x=>x.vehicles||x.vehicle)).filter(Boolean)).size};
+  }
   return null;
 }
 // Spread `amount` over rows in order; anything left after ALL dues is surplus (kept on `surplusWork`, else a new excess entry)
@@ -13511,17 +13519,8 @@ async function saveManualDue() {
   let clientId = document.getElementById('md_clientId').value.trim();
 
   if(!clientId) {
-    // Check works again
-    const existingWork = allWorks.find(w=>(w.phone||'').replace(/\D/g,'')=== phone);
-    if(existingWork && existingWork.clientId) {
-      clientId = existingWork.clientId;
-    } else {
-      // Create new client ID
-      const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-      let id='C-';
-      for(let i=0;i<6;i++) id+=chars[Math.floor(Math.random()*chars.length)];
-      clientId = id;
-    }
+    // same ID as his works / old dues; a new one is saved in clients so his first work uses it too
+    try { clientId = await getOrCreateClientId(phone); } catch(e){ toast(e.message,'error'); return; }
   }
 
   const now = new Date();
@@ -15010,8 +15009,10 @@ function pmtMobileInput(){
   const due = clientDueRows(c.clientId, c.phone, c.name).reduce((s,r)=>s+r.due,0);
   const sur = clientSurplusTotal(c.clientId, c.phone, c.name);
   const nm = document.getElementById('pmt_name'); if(nm && !nm.value.trim()) nm.value = c.name;
-  hint.innerHTML = `<span style="color:#16a34a;font-weight:700;">✅ ${esc(c.name)}${c.clientId?' ('+esc(c.clientId)+')':''}</span> · ${due>0?'<span style="color:var(--r);font-weight:700;">due '+inr(due)+'</span>':'no dues'}${sur>0?' · surplus '+inr(sur):''}<br>
-    <span style="color:var(--gray);">A credit (not linked to a work) ${due>0?'clears his dues first (oldest first); anything more':'is'} kept as his advance / surplus.</span>`;
+  const others = c.fromRecords ? (c.names||[]).filter(x=>x!==c.name) : [];
+  hint.innerHTML = `<span style="color:#16a34a;font-weight:700;">✅ ${esc(c.name)}${c.clientId?' ('+esc(c.clientId)+')':''}</span> · ${due>0?'<span style="color:var(--r);font-weight:700;">due '+inr(due)+'</span>':'no dues'}${sur>0?' · surplus '+inr(sur):''}
+    ${c.fromRecords ? `<br><span style="color:var(--gray);">Found in vehicle records${c.vehicleCount?' ('+c.vehicleCount+' vehicle'+(c.vehicleCount>1?'s':'')+')':''} — no work entered for this number yet.${others.length?' Same number also on: '+others.map(esc).join(', ')+'.':''}</span>` : ''}<br>
+    <span style="color:var(--gray);">A credit (not linked to a work) ${due>0?'clears his dues first (oldest first); anything more':'is'} kept as his advance / surplus${c.fromRecords?' on this number (used on his next work)':''}.</span>`;
 }
 function pmtNameInput() {
   // Only populate the work dropdown when name matches — do NOT auto-fill vehicle
@@ -15073,6 +15074,11 @@ async function savePaymentEntry() {
       if(_btn) { _btn.textContent='⏳ Saving…'; _btn.disabled=true; }
       const _pmDone = [];
       try {
+        // client known only from vehicle records → give the number its client ID now, so his next work finds this money
+        if(_c.fromRecords){
+          if(name) _c.name = name;
+          if(!_c.clientId) _c.clientId = await getOrCreateClientId(_c.phone);
+        }
         const rows = clientDueRows(_c.clientId, _c.phone, _c.name);
         const plan = buildAllocs(rows, amount, clientNewestWork(_c.clientId, _c.phone, _c.name), _c);
         await applyDuePayments(plan.allocs, {mode: source==='Cash'?'Cash':'Bank', bank: source, dateIso: date, via:'payments',
@@ -17981,6 +17987,9 @@ async function getOrCreateClientId(phone) {
   const np = normPhone(phone);   // old rows may hold "+91 98…" / spaces — same client, same ID
   const existing = np && allWorks.find(w => normPhone(w.phone) === np && w.clientId);
   if(existing) return existing.clientId;
+  // an old due / excess already gave this number an ID → use it (else his first work split from his old due)
+  const md = np && (allManualDues||[]).find(m => normPhone(m.phone) === np && m.clientId);
+  if(md) return md.clientId;
   const safePhone = phone.replace(/[^0-9]/g,'');
   // .single() errored on 0 rows AND on 2+ rows (and network errors were ignored) → a new random ID split the client's history
   const {data: storedRows, error: cErr} = await _sb.from('clients').select('client_id').eq('phone', safePhone).limit(1);
