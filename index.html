@@ -11269,6 +11269,16 @@ function canOwnVehicles(){ return !!currentUser && ['owner','creator'].includes(
 function vehTableReady(){ if(_vehTableOk) return true; toast('Vehicle list is not set up yet — run the OfficeOS vehicles SQL in Supabase once','error'); return false; }
 
 const _vehDataCache = new WeakMap();
+// "8 yrs 3 mo" from a registration date (YYYY-MM-DD)
+function vehAgeText(iso){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||''); if(!m) return '';
+  const now = new Date(); let mo = (now.getFullYear()-Number(m[1]))*12 + (now.getMonth()+1-Number(m[2]));
+  if(now.getDate() < Number(m[3])) mo--;
+  if(mo < 0) return '';
+  const y = Math.floor(mo/12), r = mo%12;
+  return y ? `${y} yr${y>1?'s':''}${r?' '+r+' mo':''}` : `${r} mo`;
+}
+function vehRegDate(v){ return v ? String(vehData(v).regDate||'') : ''; }
 function vehData(v){
   const raw = v && v.data || '';
   const c = _vehDataCache.get(v);
@@ -11662,7 +11672,7 @@ function vehicleCardHTML(v, tag, searched){
         <div style="font-size:.74rem;color:var(--text2);margin-top:2px;">${ownerLine}</div></div>
       ${tagHtml}
     </div>
-    <div style="font-size:.72rem;color:var(--gray);margin:6px 0;">${[v.chassisLast5?'Chassis …'+esc(v.chassisLast5):'', v.engineLast5?'Engine …'+esc(v.engineLast5):'', v.gbw?'GBW '+esc(v.gbw)+' kg':''].filter(Boolean).join(' · ')||'—'}
+    <div style="font-size:.72rem;color:var(--gray);margin:6px 0;">${[d.regDate?'Reg. '+esc(isoToDmy(d.regDate))+(vehAgeText(d.regDate)?' ('+esc(vehAgeText(d.regDate))+')':''):'', v.chassisLast5?'Chassis …'+esc(v.chassisLast5):'', v.engineLast5?'Engine …'+esc(v.engineLast5):'', v.gbw?'GBW '+esc(v.gbw)+' kg':''].filter(Boolean).join(' · ')||'—'}
       ${d.rc&&d.rc.url?` · <a href="${esc(d.rc.url)}" target="_blank" style="color:var(--p);font-weight:700;">📄 RC</a>`:' · <span style="color:#b45309;">no RC</span>'}</div>
     ${sorted.length ? `<table style="width:100%;font-size:.76rem;border-collapse:collapse;">${sorted.map(x=>`<tr style="border-top:1px solid var(--grayb);">
       <td style="padding:4px 4px 4px 0;white-space:nowrap;">${esc(x.label)}${x.info?`<div style="font-size:.66rem;color:var(--gray);">${esc(x.info)}</div>`:''}</td>
@@ -11716,6 +11726,11 @@ function openVehicleModal(key, phone, cid, name){
     <div class="g2">
       <div class="field"><label>Vehicle No. *</label>${inp('vm_no', v?v.vehicleNo:'', 'UP32AB1234', (v?'disabled ':'')+'style="text-transform:uppercase;"')}</div>
       <div class="field"><label>GBW (kg)</label>${inp('vm_gbw', v&&v.gbw, 'Gross vehicle weight', 'inputmode="numeric"')}</div>
+    </div>
+    <div class="g2">
+      <div class="field"><label>Date of registration</label><input type="date" id="vm_regdate" value="${esc(d.regDate||'')}" max="${localTodayIso()}"${dis} onchange="const a=document.getElementById('vm_regAge'); if(a) a.textContent=vehAgeText(this.value)?vehAgeText(this.value)+' old':'';" style="width:100%;padding:8px 10px;border:1.5px solid var(--grayb);border-radius:8px;font-size:.85rem;"/>
+        <div id="vm_regAge" class="hint" style="font-weight:700;">${d.regDate&&vehAgeText(d.regDate)?vehAgeText(d.regDate)+' old':''}</div></div>
+      <div></div>
     </div>
     <div class="g2">
       <div class="field"><label>Client (who brings work)</label>${inp('vm_cname', v?v.clientName:(name||''), 'Client name')}</div>
@@ -11807,6 +11822,10 @@ async function saveVehicleModal(){
   });
   const info = {...(d.info||{}), insCompany: g('vm_inscomp'), insPolicy: g('vm_inspol'), vltdType: g('vm_vltdtype'), explosiveLicNo: g('vm_explic')};
   const dataPatch = {exp, info};
+  const regDate = (document.getElementById('vm_regdate')?.value||'').trim();
+  if(regDate && regDate > localTodayIso()){ toast('Date of registration cannot be in the future','error'); return; }
+  if(regDate && regDate < '1950-01-01'){ toast('Check the date of registration','error'); return; }
+  dataPatch.regDate = regDate;
   _vehSaveBusy = true;
   const btn = document.getElementById('vehModalSave'); btn.disabled = true; btn.textContent = '⏳ Saving…';
   try {
@@ -12052,7 +12071,9 @@ function qtGbwInfo(row){
   if(!row) return;
   const box = row.querySelector('.qt-gbw'); if(!box) return;
   const no = normVeh(row.querySelector('.qt-veh').value);
-  if(row.querySelector('.qt-type').value !== 'RoadTax' || no.length < 4){ box.style.display = 'none'; box.innerHTML = ''; return; }
+  const _wt = row.querySelector('.qt-type').value;
+  if(_wt === 'Fitness' && no.length >= 4){ qtRegInfo(row, box, no); return; }
+  if(_wt !== 'RoadTax' || no.length < 4){ box.style.display = 'none'; box.innerHTML = ''; return; }
   const v = _vehTableOk ? vehByNo(no) : null;
   const g = v && String(v.gbw||'').trim();
   // chassis: the vehicle list, else the latest work for this vehicle that has it
@@ -12074,6 +12095,39 @@ function qtGbwInfo(row){
   }
   html += ch ? `<span style="${ok}font-family:var(--font-num);">🔩 Chassis: …${esc(ch)}</span>` : `<span style="${miss}">🔩 Chassis no. not saved</span>`;
   box.innerHTML = html;
+}
+// Fitness depends on the vehicle's age → show its date of registration
+function qtRegInfo(row, box, no){
+  const v = _vehTableOk ? vehByNo(no) : null;
+  const rd = vehRegDate(v);
+  box.style.display = '';
+  if(rd){
+    const age = vehAgeText(rd);
+    box.innerHTML = `<span style="display:inline-block;background:#ecfdf5;border:1.5px solid #6ee7b7;color:#065f46;border-radius:8px;padding:3px 9px;font-weight:800;">📅 Registered: ${esc(isoToDmy(rd))}${age?' · '+esc(age)+' old':''}</span>`;
+  } else {
+    const canAdd = v && canEditVehicles();
+    box.innerHTML = `<span style="display:inline-block;background:#fff7ed;border:1.5px solid #fed7aa;color:#9a3412;border-radius:8px;padding:3px 9px;font-weight:700;margin-right:4px;">📅 Date of registration not saved${v?'':' — vehicle not in the vehicle list'}</span>${canAdd?`<button type="button" class="btn btn-sm" style="font-size:.7rem;padding:2px 8px;background:#fff;border:1.5px solid #fdba74;color:#9a3412;" onclick="qtAddRegDate(this)">✏️ Add date</button>`:''}`;
+  }
+}
+async function qtAddRegDate(btn){
+  const row = btn.closest('.qt-row');
+  const v = vehByNo(row.querySelector('.qt-veh').value);
+  if(!v || !canEditVehicles()) return;
+  const raw = (prompt(`Date of registration of ${v.vehicleNo} (DD/MM/YYYY):`) || '').trim();
+  if(!raw) return;
+  const m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(raw);
+  const iso = m ? `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}` : '';
+  const chk = iso && new Date(iso+'T00:00:00');
+  if(!iso || isNaN(chk) || chk.getDate()!==Number(m[1]) || chk.getMonth()+1!==Number(m[2])){ toast('Enter the date as DD/MM/YYYY, e.g. 15/03/2016','error'); return; }
+  if(iso > localTodayIso() || iso < '1950-01-01'){ toast('Check the date of registration','error'); return; }
+  btn.disabled = true;
+  try {
+    await vehSave(v, {}, {regDate: iso}, `Date of registration set to ${isoToDmy(iso)} (from quotation)`);
+    try{ const d = vehData(v); d.regDate = iso; v.data = JSON.stringify(d); }catch(e){}   // show it now
+    qtGbwInfo(row);
+    toast(`✅ Date of registration ${isoToDmy(iso)} saved for ${v.vehicleNo}`,'success');
+    loadAllData();
+  } catch(e){ btn.disabled = false; toast('Not saved: '+e.message,'error'); }
 }
 async function qtAddGbw(btn){
   const row = btn.closest('.qt-row');
